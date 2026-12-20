@@ -14,6 +14,10 @@ namespace HoyDonde.API.DTOs
         Usuario,
         RolAccion,
         UsuarioRol,
+        Evento,
+        ControlAsignacion,
+        FirestoreBackup,
+        FirestoreBackupSchedule,
     }
 
     // Filtro de GET /api/reports/admin/security-audits (docs/api-mvp-plan.md §11.3). Todo
@@ -28,5 +32,9 @@ namespace HoyDonde.API.DTOs
         public string? ActorUsuarioId { get; set; }
         public SecurityAuditTargetTipo? TargetTipo { get; set; }
         public string? TargetId { get; set; }
+
+        // Búsqueda libre sobre el Detalle (por ejemplo, el nombre de un evento o un rol). A
+        // diferencia de TargetId, es "contiene", sin distinguir mayúsculas ni acentos.
+        public string? Texto { get; set; }
     }
 }

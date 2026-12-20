@@ -176,6 +176,15 @@ describe('buildSecurityAuditSectionHtml', () => {
     expect(html).toContain('usuario-1');
   });
 
+  it('muestra el nombre legible de la operación junto a su código, y el actor Sistema', () => {
+    const html = buildSecurityAuditSectionHtml([{ ...AUDIT, operacion: 'BACKUP_CREATE_SUCCEEDED', actorUsuarioId: 'SISTEMA', actorEmail: null, targetTipo: 'FirestoreBackup' }]);
+
+    expect(html).toContain('Copia completada');
+    expect(html).toContain('BACKUP_CREATE_SUCCEEDED');
+    expect(html).toContain('Sistema (automático)');
+    expect(html).toContain('Copia de seguridad');
+  });
+
   it('sin auditorías, muestra el mensaje vacío en vez de una tabla', () => {
     const html = buildSecurityAuditSectionHtml([]);
 

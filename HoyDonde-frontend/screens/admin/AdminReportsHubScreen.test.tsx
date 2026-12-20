@@ -30,10 +30,10 @@ describe('AdminReportsHubScreen', () => {
     expect(mockPush).toHaveBeenCalledWith('/admin/reports/sales');
   });
 
-  it('navega a /admin/reports/security-audits al tocar "Auditoría de seguridad"', () => {
+  it('navega a /admin/reports/security-audits al tocar "Auditoría"', () => {
     const { getByText } = render(<AdminReportsHubScreen />);
 
-    fireEvent.press(getByText('Auditoría de seguridad'));
+    fireEvent.press(getByText('Auditoría'));
 
     expect(mockPush).toHaveBeenCalledWith('/admin/reports/security-audits');
   });

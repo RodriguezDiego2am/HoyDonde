@@ -18,24 +18,99 @@ export const REPORT_ESTADOS: ChipOption<ReporteEventoEstado>[] = [
   { value: 'Finalizado', label: 'Finalizado' },
 ];
 
-/** Operaciones reales escritas por SecurityAdminService.NuevoAudit (HoyDonde.API/Services/SecurityAdminService.cs) — nunca un valor inventado. */
-export const REPORT_OPERACIONES_AUDITORIA: ChipOption<string>[] = [
-  { value: 'ROL_CREAR', label: 'Rol creado' },
-  { value: 'ROL_EDITAR', label: 'Rol editado' },
-  { value: 'ROL_ACTIVAR', label: 'Rol activado' },
-  { value: 'ROL_DESACTIVAR', label: 'Rol desactivado' },
-  { value: 'ROL_ASIGNAR_ACCION', label: 'Acción asignada a rol' },
-  { value: 'ROL_QUITAR_ACCION', label: 'Acción quitada de rol' },
-  { value: 'USUARIO_ASIGNAR_ROL', label: 'Rol asignado a usuario' },
-  { value: 'USUARIO_QUITAR_ROL', label: 'Rol quitado de usuario' },
-  { value: 'USUARIO_ACTIVAR', label: 'Usuario activado' },
-  { value: 'USUARIO_DESACTIVAR', label: 'Usuario desactivado' },
+export interface GrupoOperacionesAuditoria {
+  titulo: string;
+  opciones: ChipOption<string>[];
+}
+
+/**
+ * Operaciones reales que escribe el backend en security_audits, agrupadas por módulo: roles y
+ * usuarios (SecurityAdminService), altas de cuentas y Controles (UserService), eventos
+ * (EventService) y copias de seguridad (FirestoreBackupService/FirestoreBackupScheduleService).
+ * Nunca un valor inventado: cada código existe en el backend.
+ */
+export const REPORT_GRUPOS_OPERACIONES_AUDITORIA: GrupoOperacionesAuditoria[] = [
+  {
+    titulo: 'Roles',
+    opciones: [
+      { value: 'ROL_CREAR', label: 'Rol creado' },
+      { value: 'ROL_EDITAR', label: 'Rol editado' },
+      { value: 'ROL_ACTIVAR', label: 'Rol activado' },
+      { value: 'ROL_DESACTIVAR', label: 'Rol desactivado' },
+      { value: 'ROL_ELIMINAR', label: 'Rol eliminado' },
+      { value: 'ROL_ASIGNAR_ACCION', label: 'Acción asignada a rol' },
+      { value: 'ROL_QUITAR_ACCION', label: 'Acción quitada de rol' },
+    ],
+  },
+  {
+    titulo: 'Usuarios',
+    opciones: [
+      { value: 'USUARIO_ALTA', label: 'Cuenta creada' },
+      { value: 'USUARIO_ASIGNAR_ROL', label: 'Rol asignado a usuario' },
+      { value: 'USUARIO_QUITAR_ROL', label: 'Rol quitado de usuario' },
+      { value: 'USUARIO_ACTIVAR', label: 'Usuario activado' },
+      { value: 'USUARIO_DESACTIVAR', label: 'Usuario desactivado' },
+      { value: 'USUARIO_GENERAR_RESET_PASSWORD', label: 'Enlace de recuperación generado' },
+    ],
+  },
+  {
+    titulo: 'Eventos',
+    opciones: [
+      { value: 'EVENTO_CREAR', label: 'Evento creado' },
+      { value: 'EVENTO_EDITAR', label: 'Evento editado' },
+      { value: 'EVENTO_PUBLICAR', label: 'Evento publicado' },
+      { value: 'EVENTO_CANCELAR', label: 'Evento cancelado' },
+      { value: 'CONTROL_ASIGNAR', label: 'Control asignado a evento' },
+    ],
+  },
+  {
+    titulo: 'Copias de seguridad',
+    opciones: [
+      { value: 'BACKUP_CREATE_ATTEMPT', label: 'Copia solicitada' },
+      { value: 'BACKUP_CREATE_SUCCEEDED', label: 'Copia completada' },
+      { value: 'BACKUP_CREATE_FAILED', label: 'Copia fallida' },
+      { value: 'BACKUP_IMPORT_ATTEMPT', label: 'Restauración solicitada' },
+      { value: 'BACKUP_IMPORT_SUCCEEDED', label: 'Restauración completada' },
+      { value: 'BACKUP_IMPORT_FAILED', label: 'Restauración fallida' },
+      { value: 'BACKUP_DELETE_ATTEMPT', label: 'Eliminación de copia solicitada' },
+      { value: 'BACKUP_DELETE_SUCCEEDED', label: 'Copia eliminada' },
+      { value: 'BACKUP_DELETE_FAILED', label: 'Eliminación de copia fallida' },
+      { value: 'BACKUP_SCHEDULE_UPDATE', label: 'Programación de copias modificada' },
+    ],
+  },
 ];
 
-/** Espejo de SecurityAuditTargetTipo — el cuarto valor real "UsuarioRol" incluido junto a los tres del plan original (ver reportService.ts). */
+/** Lista plana de todas las operaciones (mismo orden que los grupos). */
+export const REPORT_OPERACIONES_AUDITORIA: ChipOption<string>[] = REPORT_GRUPOS_OPERACIONES_AUDITORIA.flatMap((g) => g.opciones);
+
+/** Espejo de SecurityAuditTargetTipo (ver reportService.ts): roles/usuarios, eventos, asignación de Controles y copias. */
 export const REPORT_TARGET_TIPOS: ChipOption<SecurityAuditTargetTipo>[] = [
   { value: 'Rol', label: 'Rol' },
   { value: 'Usuario', label: 'Usuario' },
   { value: 'RolAccion', label: 'Rol ↔ Acción' },
   { value: 'UsuarioRol', label: 'Usuario ↔ Rol' },
+  { value: 'Evento', label: 'Evento' },
+  { value: 'ControlAsignacion', label: 'Control ↔ Evento' },
+  { value: 'FirestoreBackup', label: 'Copia de seguridad' },
+  { value: 'FirestoreBackupSchedule', label: 'Programación de copias' },
 ];
+
+/** Actor de las operaciones que hace la propia aplicación (copias automáticas y su retención). */
+export const AUDIT_SYSTEM_ACTOR = 'SISTEMA';
+
+/** Nombre legible de un código de operación; si el código no está en el catálogo, se muestra tal cual. */
+export function labelOperacionAuditoria(codigo: string): string {
+  return REPORT_OPERACIONES_AUDITORIA.find((o) => o.value === codigo)?.label ?? codigo;
+}
+
+/** Nombre legible de un tipo de objetivo; si no está en el catálogo, se muestra tal cual. */
+export function labelTargetTipoAuditoria(tipo: string): string {
+  return REPORT_TARGET_TIPOS.find((o) => o.value === tipo)?.label ?? tipo;
+}
+
+/** Quién hizo la operación: el email si se pudo resolver, "Sistema (automático)" para la app, o el id. */
+export function labelActorAuditoria(item: { actorUsuarioId: string; actorEmail: string | null }): string {
+  if (item.actorEmail) return item.actorEmail;
+  if (item.actorUsuarioId === AUDIT_SYSTEM_ACTOR) return 'Sistema (automático)';
+  return item.actorUsuarioId || 'Desconocido';
+}

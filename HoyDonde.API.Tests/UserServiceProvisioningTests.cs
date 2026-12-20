@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using HoyDonde.API.Exceptions;
 using HoyDonde.API.Models;
@@ -469,6 +470,81 @@ namespace HoyDonde.API.Tests
                     It.IsAny<Exception>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
                 Times.Exactly(3));
+        }
+    
+        // ---- Auditoría de altas ----
+
+        private static (UserService Sut, Mock<IUsuarioRepository> Usuarios, Mock<IIdentityProvider> Identity, Mock<IEventService> Events,
+            Mock<IAuthenticatedPersonaResolver> Resolver, Mock<IControlAsignacionRepository> Asignaciones, Mock<IAuditoriaOperacionWriter> Auditoria) CreateSutConAuditoria()
+        {
+            var usuarios = new Mock<IUsuarioRepository>();
+            var identity = new Mock<IIdentityProvider>();
+            var events = new Mock<IEventService>();
+            var resolver = new Mock<IAuthenticatedPersonaResolver>();
+            var asignaciones = new Mock<IControlAsignacionRepository>();
+            var auditoria = new Mock<IAuditoriaOperacionWriter>();
+            identity.Setup(p => p.CreateIdentityAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>()))
+                .ReturnsAsync(new IdentityCreationResult("uid-nuevo", FirebaseIdentityProvider.ProviderName));
+            usuarios.Setup(r => r.ProvisionarAsync(It.IsAny<UsuarioProvisioningRequest>()))
+                .ReturnsAsync(new UsuarioProvisioningResult("persona-nueva", "usuario-nuevo"));
+            var sut = new UserService(usuarios.Object, new Mock<IIdentidadHuerfanaRepository>().Object, events.Object, identity.Object,
+                resolver.Object, asignaciones.Object, new Mock<ILogger<UserService>>().Object, auditoria.Object);
+            return (sut, usuarios, identity, events, resolver, asignaciones, auditoria);
+        }
+
+        [Fact]
+        public async Task RegisterOrganizadorAsync_AuditsTheNewAccount_WithTheCreatingActor()
+        {
+            var (sut, _, _, _, _, _, auditoria) = CreateSutConAuditoria();
+
+            await sut.RegisterOrganizadorAsync(ActorUid, "org@test.com", "Password123!");
+
+            auditoria.Verify(a => a.RegistrarAsync(ActorUid, "USUARIO_ALTA", "Usuario", "usuario-nuevo", "Rol: ORGANIZADOR"), Times.Once);
+        }
+
+        [Fact]
+        public async Task RegisterAdminAsync_WhenProvisioningFails_DoesNotAudit()
+        {
+            var (sut, usuarios, _, _, _, _, auditoria) = CreateSutConAuditoria();
+            usuarios.Setup(r => r.ProvisionarAsync(It.IsAny<UsuarioProvisioningRequest>())).ThrowsAsync(new InvalidOperationException("firestore"));
+
+            await Assert.ThrowsAnyAsync<Exception>(() => sut.RegisterAdminAsync(ActorUid, "admin@test.com", "Password123!"));
+
+            auditoria.Verify(a => a.RegistrarAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task RegisterControlAsync_AuditsTheAccountWithItsEvent()
+        {
+            var (sut, _, _, events, resolver, _, auditoria) = CreateSutConAuditoria();
+            resolver.Setup(r => r.ResolvePersonaIdAsync(ActorUid)).ReturnsAsync(OrganizadorPersonaId);
+            events.Setup(e => e.GetEventEntityByIdAsync(EventId)).ReturnsAsync(new Event { Id = EventId, Nombre = "Recital", OrganizadorPersonaId = OrganizadorPersonaId });
+
+            await sut.RegisterControlAsync(ActorUid, "puerta1", "Password123!", EventId);
+
+            auditoria.Verify(a => a.RegistrarAsync(ActorUid, "USUARIO_ALTA", "Usuario", "usuario-nuevo", "Rol: CONTROL. Usuario: puerta1. Evento: Recital"), Times.Once);
+        }
+
+        [Fact]
+        public async Task AsignarControlExistenteAsync_AuditsOnlyANewAssignment()
+        {
+            var (sut, usuarios, _, events, resolver, asignaciones, auditoria) = CreateSutConAuditoria();
+            resolver.Setup(r => r.ResolvePersonaIdAsync(ActorUid)).ReturnsAsync(OrganizadorPersonaId);
+            events.Setup(e => e.GetEventEntityByIdAsync(EventId)).ReturnsAsync(new Event
+            {
+                Id = EventId, Nombre = "Recital", OrganizadorPersonaId = OrganizadorPersonaId, Estado = Event.EventStatus.Borrador,
+                FechaInicio = DateTime.UtcNow.AddDays(5), FechaFin = DateTime.UtcNow.AddDays(6),
+            });
+            usuarios.Setup(r => r.GetByPersonaIdAsync("control-persona")).ReturnsAsync(new Usuario { Id = "control-usuario", PersonaId = "control-persona", IsActive = true, Email = "puerta1@control.hoydonde.com" });
+            usuarios.Setup(r => r.GetRolCodigosActivosAsync("control-usuario")).ReturnsAsync(new List<string> { "CONTROL" });
+            asignaciones.Setup(r => r.ExisteAsignacionPorAsignadorAsync("control-persona", OrganizadorPersonaId)).ReturnsAsync(true);
+            asignaciones.Setup(r => r.GetAsignacionAsync("control-persona", EventId)).ReturnsAsync(new ControlAsignacion());
+            asignaciones.SetupSequence(r => r.ExisteAsignacionAsync("control-persona", EventId)).ReturnsAsync(false).ReturnsAsync(true);
+
+            await sut.AsignarControlExistenteAsync(ActorUid, EventId, "control-persona");
+            await sut.AsignarControlExistenteAsync(ActorUid, EventId, "control-persona");
+
+            auditoria.Verify(a => a.RegistrarAsync(ActorUid, "CONTROL_ASIGNAR", "ControlAsignacion", $"control-persona_{EventId}", "Control: puerta1. Evento: Recital"), Times.Once);
         }
     }
 }

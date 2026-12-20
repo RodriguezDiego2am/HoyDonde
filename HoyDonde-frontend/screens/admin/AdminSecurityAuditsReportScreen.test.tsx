@@ -195,4 +195,57 @@ describe('AdminSecurityAuditsReportScreen', () => {
     expect(html).toContain('admin@test.com');
     expect(html).not.toContain('firebase-uid');
   });
+
+  it('filtra por operaciones de eventos y copias, por texto en el detalle y por el actor Sistema', async () => {
+    mockApiRoutes({ usuarios: [usuario()] });
+    const { getByText, findByText, getByLabelText, getByPlaceholderText } = render(<AdminSecurityAuditsReportScreen />);
+
+    fireEvent.press(getByText('Copia completada'));
+    fireEvent.press(getByText('Copia de seguridad'));
+    fireEvent.changeText(getByPlaceholderText('Ej: nombre de un evento o de un rol'), '  recital ');
+    fireEvent.press(getByLabelText('Elegir actor'));
+    fireEvent.press(await findByText('Sistema (automático)'));
+
+    await act(async () => {
+      fireEvent.press(getByText('Aplicar filtros'));
+    });
+
+    expect(await findByText('Auditorías (1)')).toBeTruthy();
+    const call = (apiClient.get as jest.Mock).mock.calls.find((c) => c[0] === '/reports/admin/security-audits');
+    expect(call![1].params.operacion).toBe('BACKUP_CREATE_SUCCEEDED');
+    expect(call![1].params.targetTipo).toBe('FirestoreBackup');
+    expect(call![1].params.texto).toBe('recital');
+    expect(call![1].params.actorUsuarioId).toBe('SISTEMA');
+  });
+
+  it('muestra la operación con su nombre legible y el actor Sistema como automático', async () => {
+    mockApiRoutes({
+      report: {
+        fechaDesde: '2026-05-01T00:00:00Z',
+        fechaHasta: '2026-06-01T00:00:00Z',
+        auditorias: [
+          {
+            timestamp: '2026-05-20T06:00:00Z',
+            operacion: 'BACKUP_CREATE_ATTEMPT',
+            actorUsuarioId: 'SISTEMA',
+            actorEmail: null,
+            targetTipo: 'FirestoreBackup',
+            targetId: 'backup-1',
+            detalle: '',
+          },
+        ],
+      },
+    });
+    const { getByText, getAllByText, findByText } = render(<AdminSecurityAuditsReportScreen />);
+
+    await act(async () => {
+      fireEvent.press(getByText('Aplicar filtros'));
+    });
+
+    // "Copia solicitada" también es un chip del filtro: la tarjeta suma su código debajo.
+    expect(await findByText('BACKUP_CREATE_ATTEMPT')).toBeTruthy();
+    expect(getAllByText('Copia solicitada')).toHaveLength(2);
+    expect(getByText('Actor: Sistema (automático)')).toBeTruthy();
+    expect(getByText('Objetivo: Copia de seguridad · backup-1')).toBeTruthy();
+  });
 });

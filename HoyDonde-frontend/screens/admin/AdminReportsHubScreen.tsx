@@ -33,8 +33,8 @@ const ENTRADAS: EntradaReporte[] = [
   },
   {
     key: 'security-audits',
-    titulo: 'Auditoría de seguridad',
-    descripcion: 'Mutaciones de roles, acciones y usuarios administradas desde /admin.',
+    titulo: 'Auditoría',
+    descripcion: 'Quién hizo qué y cuándo: roles, usuarios, eventos, Controles y copias de seguridad.',
     icono: 'fact-check',
     href: '/admin/reports/security-audits',
   },

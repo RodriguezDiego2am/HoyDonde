@@ -259,6 +259,8 @@ builder.Services.AddScoped<SeedPasswordResetActionCommand>();
 // 3-4): reutilizan ReporteFiltroValidator/ReporteMetricasCalculator (eventos) y agregan la lectura
 // de solo lectura de security_audits.
 builder.Services.AddScoped<ISecurityAuditRepository, FirestoreSecurityAuditRepository>();
+// Auditoría de altas de cuentas, ciclo de vida de eventos y asignación de Controles.
+builder.Services.AddScoped<IAuditoriaOperacionWriter, AuditoriaOperacionWriter>();
 builder.Services.AddScoped<ISecurityAuditReportService, SecurityAuditReportService>();
 
 // Copias manuales de Firestore: el cliente llama a la API administrada de Google (export/import

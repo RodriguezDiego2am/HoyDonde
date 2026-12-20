@@ -36,6 +36,8 @@ namespace HoyDonde.API.Services
         private readonly IAuthenticatedPersonaResolver _personaResolver;
         private readonly IControlAsignacionRepository _controlAsignacionRepository;
         private readonly ILogger<UserService> _logger;
+        // Opcional solo para las pruebas que construyen el servicio a mano; la API siempre la inyecta.
+        private readonly IAuditoriaOperacionWriter? _auditoria;
 
         public UserService(
             IUsuarioRepository usuarioRepository,
@@ -44,8 +46,10 @@ namespace HoyDonde.API.Services
             IIdentityProvider identityProvider,
             IAuthenticatedPersonaResolver personaResolver,
             IControlAsignacionRepository controlAsignacionRepository,
-            ILogger<UserService> logger)
+            ILogger<UserService> logger,
+            IAuditoriaOperacionWriter? auditoria = null)
         {
+            _auditoria = auditoria;
             _usuarioRepository = usuarioRepository;
             _identidadHuerfanaRepository = identidadHuerfanaRepository;
             _eventService = eventService;
@@ -55,15 +59,22 @@ namespace HoyDonde.API.Services
             _logger = logger;
         }
 
-        public Task<UsuarioProvisioningResult> RegisterAdminAsync(string assignedBy, string email, string password)
+        public async Task<UsuarioProvisioningResult> RegisterAdminAsync(string assignedBy, string email, string password)
         {
-            return ProvisionarConCompensacionAsync(email, password, null, RolAdministrador, assignedBy);
+            var result = await ProvisionarConCompensacionAsync(email, password, null, RolAdministrador, assignedBy);
+            await AuditarAltaAsync(assignedBy, result, $"Rol: {RolAdministrador}");
+            return result;
         }
 
-        public Task<UsuarioProvisioningResult> RegisterOrganizadorAsync(string assignedBy, string email, string password)
+        public async Task<UsuarioProvisioningResult> RegisterOrganizadorAsync(string assignedBy, string email, string password)
         {
-            return ProvisionarConCompensacionAsync(email, password, null, RolOrganizador, assignedBy);
+            var result = await ProvisionarConCompensacionAsync(email, password, null, RolOrganizador, assignedBy);
+            await AuditarAltaAsync(assignedBy, result, $"Rol: {RolOrganizador}");
+            return result;
         }
+
+        private Task AuditarAltaAsync(string actorUid, UsuarioProvisioningResult result, string detalle) =>
+            _auditoria?.RegistrarAsync(actorUid, OperacionesAuditoria.UsuarioAlta, OperacionesAuditoria.TargetUsuario, result.UsuarioId, detalle) ?? Task.CompletedTask;
 
         public async Task<UsuarioProvisioningResult> RegisterControlAsync(string assignedBy, string userName, string password, string eventId)
         {
@@ -81,6 +92,7 @@ namespace HoyDonde.API.Services
             var result = await ProvisionarConCompensacionAsync(email, password, userName, RolControl, assignedBy);
 
             await _controlAsignacionRepository.AsignarAsync(result.PersonaId, eventId, organizadorPersonaId);
+            await AuditarAltaAsync(assignedBy, result, $"Rol: {RolControl}. Usuario: {userName}. Evento: {evento.Nombre}");
 
             return result;
         }
@@ -121,7 +133,14 @@ namespace HoyDonde.API.Services
             if (!perteneceAlOrganizador)
                 throw new ControlAjenoException(controlPersonaId);
 
+            // Solo se audita una asignación nueva: repetir una ya existente es un no-op idempotente.
+            var yaAsignado = await _controlAsignacionRepository.ExisteAsignacionAsync(controlPersonaId, eventId);
             await _controlAsignacionRepository.AsignarAsync(controlPersonaId, eventId, organizadorPersonaId);
+            if (!yaAsignado && _auditoria != null)
+            {
+                await _auditoria.RegistrarAsync(actorUid, OperacionesAuditoria.ControlAsignar, OperacionesAuditoria.TargetControlAsignacion,
+                    $"{controlPersonaId}_{eventId}", $"Control: {DeriveControlUserName(usuarioControl.Email)}. Evento: {evento.Nombre}");
+            }
 
             // Lectura posterior: si la asignación ya existía (no-op idempotente), esto devuelve
             // AssignedByPersonaId/CreatedAt de la primera asignación, no del intento actual.

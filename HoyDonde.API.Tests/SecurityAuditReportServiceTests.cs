@@ -195,5 +195,48 @@ namespace HoyDonde.API.Tests
             Assert.Equal("usuario-1", fila.ActorUsuarioId);
             Assert.DoesNotContain($"persona-de-{audit.ActorUsuarioId}", fila.Detalle);
         }
+    
+        [Fact]
+        public async Task GetSecurityAuditsReportAsync_FiltraPorTexto_EnElDetalle_SinMayusculasNiAcentos()
+        {
+            var recital = BuildAudit("EVENTO_PUBLICAR", "actor-1", "Evento", "event-1", UtcNow, "Evento: Recital en Córdoba");
+            var otro = BuildAudit("EVENTO_PUBLICAR", "actor-1", "Evento", "event-2", UtcNow, "Evento: Feria");
+            var (sut, _, _) = CreateSut(new List<SecurityAudit> { recital, otro });
+
+            var resultado = await sut.GetSecurityAuditsReportAsync(new SecurityAuditReportFilterDto
+            {
+                FechaDesde = UtcNow.AddDays(-1), FechaHasta = UtcNow.AddDays(1), Texto = "  cordoba ",
+            });
+
+            Assert.Equal("event-1", Assert.Single(resultado.Auditorias).TargetId);
+        }
+
+        [Fact]
+        public async Task GetSecurityAuditsReportAsync_FiltraPorLosNuevosTiposDeObjetivo()
+        {
+            var evento = BuildAudit("EVENTO_CREAR", "actor-1", "Evento", "event-1", UtcNow);
+            var copia = BuildAudit("BACKUP_CREATE_ATTEMPT", "SISTEMA", "FirestoreBackup", "backup-1", UtcNow);
+            var (sut, _, _) = CreateSut(new List<SecurityAudit> { evento, copia });
+
+            var resultado = await sut.GetSecurityAuditsReportAsync(new SecurityAuditReportFilterDto
+            {
+                FechaDesde = UtcNow.AddDays(-1), FechaHasta = UtcNow.AddDays(1), TargetTipo = SecurityAuditTargetTipo.FirestoreBackup,
+            });
+
+            Assert.Equal("backup-1", Assert.Single(resultado.Auditorias).TargetId);
+        }
+
+        [Fact]
+        public async Task GetSecurityAuditsReportAsync_NoBuscaComoUsuarioAlActorSistema_NiAUnActorVacio()
+        {
+            var sistema = BuildAudit("BACKUP_CREATE_ATTEMPT", "SISTEMA", "FirestoreBackup", "backup-1", UtcNow);
+            var vacio = BuildAudit("EVENTO_CREAR", "", "Evento", "event-1", UtcNow);
+            var real = BuildAudit("ROL_CREAR", "actor-1", "Rol", "NUEVO", UtcNow);
+            var (sut, _, usuarioRepo) = CreateSut(new List<SecurityAudit> { sistema, vacio, real });
+
+            await sut.GetSecurityAuditsReportAsync(new SecurityAuditReportFilterDto { FechaDesde = UtcNow.AddDays(-1), FechaHasta = UtcNow.AddDays(1) });
+
+            usuarioRepo.Verify(r => r.GetByIdsAsync(It.Is<IEnumerable<string>>(ids => ids.SequenceEqual(new[] { "actor-1" }))), Times.Once);
+        }
     }
 }

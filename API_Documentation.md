@@ -725,12 +725,24 @@ GET /api/reports/admin/security-audits?fechaDesde=2026-05-01T00:00:00Z&fechaHast
 | Query param | Obligatorio | Semántica |
 |---|---|---|
 | `fechaDesde` / `fechaHasta` | No | UTC explícito si se informan. Sin ninguno de los dos, default = últimos 30 días hasta `UtcNow`. Rango máximo 366 días si se informa explícitamente (`REPORT_RANGE_INVALID` → 400 en cualquier violación). |
-| `operacion` | No | Código exacto tal como lo escribe `SecurityAdminService` (p. ej. `ROL_CREAR`, `ROL_ASIGNAR_ACCION`, `USUARIO_ASIGNAR_ROL`, `USUARIO_DESACTIVAR`, etc.). |
-| `actorUsuarioId` | No | Match exacto contra `SecurityAudit.ActorUsuarioId`. |
-| `targetTipo` | No | `Rol` \| `Usuario` \| `RolAccion` \| `UsuarioRol`. **`UsuarioRol` es una adición respecto al diseño original de §11** (que solo enumeraba los otros tres): es el valor real que persisten `AsignarRolAUsuarioAsync`/`QuitarRolDeUsuarioAsync`, necesario para poder filtrar esa operación. |
+| `operacion` | No | Código exacto (p. ej. `ROL_CREAR`, `USUARIO_ASIGNAR_ROL`, `USUARIO_ALTA`, `EVENTO_PUBLICAR`, `BACKUP_CREATE_SUCCEEDED`). El catálogo completo está más abajo. |
+| `actorUsuarioId` | No | Match exacto contra `SecurityAudit.ActorUsuarioId`. `SISTEMA` filtra las operaciones automáticas de la app (copias programadas y su retención). |
+| `targetTipo` | No | `Rol` \| `Usuario` \| `RolAccion` \| `UsuarioRol` \| `Evento` \| `ControlAsignacion` \| `FirestoreBackup` \| `FirestoreBackupSchedule`. **`UsuarioRol` es una adición respecto al diseño original de §11** (que solo enumeraba los tres primeros): es el valor real que persisten `AsignarRolAUsuarioAsync`/`QuitarRolDeUsuarioAsync`. Los cuatro últimos cubren las auditorías de eventos, asignación de Controles y copias de seguridad (ver más abajo). |
 | `targetId` | No | Match exacto (nunca substring) contra `SecurityAudit.TargetId` — para `RolAccion`/`UsuarioRol` es el string compuesto `"{rol}/{accion}"` o `"{usuarioId}/{rol}"`. |
+| `texto` | No | Búsqueda libre sobre `Detalle`: "contiene", sin distinguir mayúsculas ni acentos (p. ej. el nombre de un evento). |
 
-Solo el rango sobre `Timestamp` es una query Firestore (`WhereGreaterThanOrEqualTo`/`WhereLessThan` + `OrderByDescending`, índice automático de campo simple); `operacion`/`actorUsuarioId`/`targetTipo`/`targetId` se filtran en memoria sobre ese conjunto ya acotado por fecha (volumen esperado bajo). `ActorEmail` se resuelve en batch por referencia directa a documento (nunca `WhereIn`, nunca una lectura por auditoría).
+Solo el rango sobre `Timestamp` es una query Firestore (`WhereGreaterThanOrEqualTo`/`WhereLessThan` + `OrderByDescending`, índice automático de campo simple); `operacion`/`actorUsuarioId`/`targetTipo`/`targetId`/`texto` se filtran en memoria sobre ese conjunto ya acotado por fecha (volumen esperado bajo). `ActorEmail` se resuelve en batch por referencia directa a documento (nunca `WhereIn`, nunca una lectura por auditoría); para el actor `SISTEMA` queda en `null` y el frontend lo muestra como "Sistema (automático)".
+
+Catálogo de operaciones auditadas:
+
+| Módulo | Operaciones | `TargetTipo` |
+|---|---|---|
+| Roles | `ROL_CREAR`, `ROL_EDITAR`, `ROL_ACTIVAR`, `ROL_DESACTIVAR`, `ROL_ELIMINAR`, `ROL_ASIGNAR_ACCION`, `ROL_QUITAR_ACCION` | `Rol`, `RolAccion` |
+| Usuarios | `USUARIO_ALTA` (Admin/Organizador/Control creados desde la app; `Detalle` con el rol), `USUARIO_ASIGNAR_ROL`, `USUARIO_QUITAR_ROL`, `USUARIO_ACTIVAR`, `USUARIO_DESACTIVAR`, `USUARIO_GENERAR_RESET_PASSWORD` | `Usuario`, `UsuarioRol` |
+| Eventos | `EVENTO_CREAR`, `EVENTO_EDITAR` (`Detalle` con los campos que cambiaron), `EVENTO_PUBLICAR`, `EVENTO_CANCELAR` (`Detalle` con el estado anterior), `CONTROL_ASIGNAR` (solo una asignación nueva, nunca la repetición idempotente) | `Evento`, `ControlAsignacion` |
+| Copias | `BACKUP_CREATE_*`, `BACKUP_IMPORT_*`, `BACKUP_DELETE_*` (`ATTEMPT`/`SUCCEEDED`/`FAILED`), `BACKUP_SCHEDULE_UPDATE` | `FirestoreBackup`, `FirestoreBackupSchedule` |
+
+Las auditorías de usuarios (`USUARIO_ALTA`) y de eventos se escriben con `IAuditoriaOperacionWriter` **después** de que la operación se persistió, como escritura independiente (mismo criterio que `USUARIO_GENERAR_RESET_PASSWORD`): si el proceso cae entre ambas, la operación queda hecha y su registro puede faltar, nunca al revés. Una falla al escribir la auditoría queda en el log y no revierte la operación. Una transición inválida (por ejemplo, publicar dos veces) no ocurre y no se audita.
 
 Respuesta (`SecurityAuditReporteResponseDto`):
 
@@ -923,24 +935,49 @@ Backend **619/620 passed** (suite completa, Firestore Emulator real — el únic
 
 ---
 
-## 18. Copias manuales de Firestore (`/api/backups`)
+## 18. Copias de seguridad de Firestore (`/api/backups`): manuales y automáticas
 
 Todos los endpoints requieren la policy dedicada `BACKUP_ADMINISTRAR`; no reutilizan `REPORTE_VER_GLOBAL`. Para instalaciones nuevas, `SecurityCatalogSeeder` la asigna únicamente a `ADMINISTRADOR`.
 
 | Método y ruta | Descripción |
 |---|---|
-| `GET /api/backups` | Devuelve historial y consulta el estado de operaciones aún en curso. No hay scheduler ni Cloud Function. |
+| `GET /api/backups` | Antes de responder, inicia la copia automática si está vencida (recupera una ejecución perdida mientras la API estuvo dormida), consulta el estado de las operaciones en curso y devuelve el historial. |
 | `POST /api/backups` | Inicia una exportación nativa de Firestore a Cloud Storage y responde `202 Accepted`. |
 | `POST /api/backups/{backupId}/restore` | Crea primero una exportación automática del estado actual; recién al completarse inicia la importación de la copia seleccionada. Responde `202 Accepted`. |
+| `GET /api/backups/schedule` | Devuelve la programación de copias automáticas (`FirestoreBackupScheduleResponseDto`). Si nunca se configuró, devuelve los valores por defecto desactivados. |
+| `PUT /api/backups/schedule` | Guarda la programación (`UpdateFirestoreBackupScheduleRequestDto`) y devuelve la programación resultante con su `nextRunAt`. |
 | `DELETE /api/backups/{backupId}` | Elimina los objetos de la exportación administrada en Cloud Storage y, solo si esa eliminación termina correctamente, su registro de historial terminal. Requiere body `{ "confirmarEliminacion": true }`. |
 
-Códigos de error propios del módulo: `BACKUP_NOT_FOUND` (404), `BACKUP_NOT_RESTORABLE` (409, la copia elegida no es una exportación `Succeeded`), `BACKUP_RESTORE_IN_PROGRESS` (409, ya hay una restauración sin terminar: nunca puede haber dos importaciones a la vez sobre producción), `BACKUP_NOT_DELETABLE` (409, la copia está en curso o no es una exportación) y `BACKUP_DELETE_NOT_CONFIRMED` (400, falta `confirmarEliminacion`; el campo no es `[Required]` justamente para que la omisión llegue al servicio y devuelva este código en vez de un `VALIDATION_ERROR` genérico). `DELETE` responde `DeleteFirestoreBackupResponseDto` (`{ "message": "Copia eliminada." }`). Ninguno usa `VALIDATION_ERROR`, que queda reservado a errores de validación de campos con su objeto `errors`.
+Códigos de error propios del módulo: `BACKUP_NOT_FOUND` (404), `BACKUP_NOT_RESTORABLE` (409, la copia elegida no es una exportación `Succeeded`), `BACKUP_RESTORE_IN_PROGRESS` (409, ya hay una restauración sin terminar: nunca puede haber dos importaciones a la vez sobre producción), `BACKUP_NOT_DELETABLE` (409, la copia está en curso o no es una exportación), `BACKUP_SCHEDULE_INVALID` (400, la programación enviada tiene la hora, el día o la retención fuera de rango) y `BACKUP_DELETE_NOT_CONFIRMED` (400, falta `confirmarEliminacion`; el campo no es `[Required]` justamente para que la omisión llegue al servicio y devuelva este código en vez de un `VALIDATION_ERROR` genérico). `DELETE` responde `DeleteFirestoreBackupResponseDto` (`{ "message": "Copia eliminada." }`). Ninguno usa `VALIDATION_ERROR`, que queda reservado a errores de validación de campos con su objeto `errors`.
 
 Las filas (`FirestoreBackupResponseDto`) solo exponen `id`, `kind`, `operation`, `state`, `createdAt` y `completedAt`. Los estados son `Pending`, `Running`, `Succeeded` y `Failed`; ningún error técnico del proveedor, URI de Storage ni nombre de operación se devuelve al cliente. El historial se persiste en `firestore_backups`; los documentos de negocio nunca se serializan desde la API: se usan exclusivamente las operaciones administradas `exportDocuments` e `importDocuments` de Firestore.
 
 Una restauración usa la importación administrada de Firestore: sobrescribe los documentos incluidos en la exportación elegida y no borra documentos creados después que no estén incluidos en esa copia. Si falla la copia automática previa, la importación queda `Failed` y no se inicia. Toda tentativa y resultado de crear/exportar, importar/restaurar o eliminar historial se registra en `security_audits` con `TargetTipo = "FirestoreBackup"` y sin detalle técnico.
 
-La eliminación de una exportación terminal lista los objetos de Cloud Storage bajo su prefijo `gs://` administrado y elimina cada uno antes de borrar la metadata. Un prefijo sin objetos se considera eliminado correctamente. Si falla el listado o el borrado de cualquier objeto, la metadata se conserva y se registra el fallo de la eliminación. La referencia de retención es 7 copias diarias y 4 semanales; no hay aplicación automática de retención.
+La eliminación de una exportación terminal lista los objetos de Cloud Storage bajo su prefijo `gs://` administrado y elimina cada uno antes de borrar la metadata. Un prefijo sin objetos se considera eliminado correctamente. Si falla el listado o el borrado de cualquier objeto, la metadata se conserva y se registra el fallo de la eliminación. La retención automática solo existe para las copias programadas (ver 18.1); las copias manuales nunca se eliminan solas.
+
+### 18.1. Copias automáticas programadas
+
+El Administrador configura las copias automáticas desde la app (`/admin/backups`), nunca desde la consola de Google Cloud. La programación es un único documento, `firestore_backup_config/schedule`.
+
+```json
+PUT /api/backups/schedule
+{ "enabled": true, "frequency": "Weekly", "hourLocal": 3, "dayOfWeek": 0, "retentionCount": 4 }
+```
+
+| Campo | Semántica |
+|---|---|
+| `enabled` | Activa o desactiva las copias automáticas. Al desactivar, `nextRunAt` queda en `null`. |
+| `frequency` | `Daily` \| `Weekly`. |
+| `hourLocal` | 0–23, hora de Argentina (`America/Argentina/Buenos_Aires`). |
+| `dayOfWeek` | Obligatorio solo para `Weekly`: 0 = domingo … 6 = sábado. Para `Daily` se ignora y se guarda `null`. |
+| `retentionCount` | 1–30. Cuántas copias automáticas **completadas** se conservan; las más viejas se eliminan solas. Las copias automáticas fallidas se conservan con el mismo tope, por separado. |
+
+La respuesta (`FirestoreBackupScheduleResponseDto`) agrega `nextRunAt` y `lastRunAt` (UTC) y `timeZone`. Guardar una programación idéntica a la actual no escribe nada, no audita y no posterga la próxima copia. Un cambio real se audita como `BACKUP_SCHEDULE_UPDATE` (`TargetTipo = "FirestoreBackupSchedule"`, `TargetId = "schedule"`) con un `Detalle` legible de antes/después.
+
+Ejecución: `FirestoreBackupSchedulerWorker` revisa cada 5 minutos (`FirestoreBackups:SchedulerIntervalSeconds`, mínimo 30; se desactiva con `FirestoreBackups:SchedulerEnabled=false`). La ejecución vencida se reclama con una transacción Firestore, así que aunque haya varias instancias de la API se inicia una sola copia. Si el servidor estuvo apagado y se saltearon horarios, se hace una sola copia y la siguiente queda en el próximo horario futuro. La copia reutiliza la misma exportación nativa que la manual, con `kind = "Scheduled"` y actor `SISTEMA` en el historial y en la auditoría. La retención usa el mismo borrado (Cloud Storage primero, luego la metadata) y queda auditada como `BACKUP_DELETE_*` con actor `SISTEMA`; nunca toca copias manuales, copias previas a una restauración ni restauraciones.
+
+En Cloud Run, el worker solo corre mientras haya una instancia activa: para que las copias se disparen a horario, desplegar con `--min-instances=1 --no-cpu-throttling`. Sin eso, la copia vencida se inicia recién cuando un Administrador abre el historial (`GET /api/backups`).
 
 ### Configuración e IAM
 

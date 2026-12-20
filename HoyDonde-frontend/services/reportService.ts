@@ -147,7 +147,15 @@ export interface ReporteAdminFilter {
  * plan original, que solo enumeraba Rol/Usuario/RolAccion — se incluye porque ya es el valor que
  * el backend persiste para esa operación (ver riesgos/desviaciones del cierre del módulo).
  */
-export type SecurityAuditTargetTipo = 'Rol' | 'Usuario' | 'RolAccion' | 'UsuarioRol';
+export type SecurityAuditTargetTipo =
+  | 'Rol'
+  | 'Usuario'
+  | 'RolAccion'
+  | 'UsuarioRol'
+  | 'Evento'
+  | 'ControlAsignacion'
+  | 'FirestoreBackup'
+  | 'FirestoreBackupSchedule';
 
 /** Espejo de SecurityAuditReportFilterDto. Todo opcional: sin fechaDesde/fechaHasta, el backend aplica el default de 30 días. */
 export interface SecurityAuditFilter {
@@ -157,6 +165,8 @@ export interface SecurityAuditFilter {
   actorUsuarioId?: string;
   targetTipo?: SecurityAuditTargetTipo;
   targetId?: string;
+  /** Búsqueda libre en el detalle ("contiene", sin mayúsculas ni acentos). */
+  texto?: string;
 }
 
 /** Espejo de SecurityAuditReporteDto. actorEmail es null si el Usuario actor ya no existe. */

@@ -1347,5 +1347,41 @@ namespace HoyDonde.API.Tests.Integration
             // TicketTypeId real de cada evento.
             Assert.All(propios, e => Assert.All(e.TicketGroups, t => Assert.False(string.IsNullOrEmpty(t.Id))));
         }
+    
+        // ---- Auditoría del ciclo de vida ----
+
+        [FirestoreEmulatorFact]
+        public async Task LifecycleMutations_AreAudited_OnlyAfterTheyHappen()
+        {
+            var organizadorUid = $"org-uid-{Guid.NewGuid():N}";
+            var organizadorPersonaId = $"org-persona-{Guid.NewGuid():N}";
+            var personaResolver = new Mock<IAuthenticatedPersonaResolver>();
+            personaResolver.Setup(r => r.ResolvePersonaIdAsync(organizadorUid)).ReturnsAsync(organizadorPersonaId);
+            var auditoria = new Mock<IAuditoriaOperacionWriter>();
+            var sut = new EventService(_fixture.Db!, personaResolver.Object, new Mock<ILogger<EventService>>().Object, auditoria.Object);
+
+            var creado = await sut.CreateEventAsync(ValidCreateRequest(), organizadorUid);
+            var edicion = new EventUpdateRequest
+            {
+                Nombre = "Evento renombrado",
+                Descripcion = "Descripcion",
+                Ubicacion = "Buenos Aires",
+                Categoria = Event.EventCategory.Musica,
+                FechaInicio = creado.FechaInicio,
+                FechaFin = creado.FechaFin,
+                TicketGroups = new List<TicketGroupDto> { new TicketGroupDto { Nombre = "General", Precio = 150, CantidadDisponible = 10 } },
+            };
+            await sut.UpdateEventAsync(creado.Id, organizadorUid, edicion);
+            await sut.PublishEventAsync(creado.Id, organizadorUid);
+            // Una segunda publicación es una transición inválida: no ocurre, así que no se audita.
+            await Assert.ThrowsAsync<EventInvalidTransitionException>(() => sut.PublishEventAsync(creado.Id, organizadorUid));
+            await sut.CancelEventAsync(creado.Id, organizadorUid);
+
+            auditoria.Verify(a => a.RegistrarAsync(organizadorUid, "EVENTO_CREAR", "Evento", creado.Id, "Evento: Evento de prueba"), Times.Once);
+            auditoria.Verify(a => a.RegistrarAsync(organizadorUid, "EVENTO_EDITAR", "Evento", creado.Id, "Evento: Evento renombrado. Cambios: nombre, tipos de entrada"), Times.Once);
+            auditoria.Verify(a => a.RegistrarAsync(organizadorUid, "EVENTO_PUBLICAR", "Evento", creado.Id, "Evento: Evento renombrado"), Times.Once);
+            auditoria.Verify(a => a.RegistrarAsync(organizadorUid, "EVENTO_CANCELAR", "Evento", creado.Id, "Evento: Evento renombrado. Estado anterior: Publicado"), Times.Once);
+            auditoria.VerifyNoOtherCalls();
+        }
     }
 }

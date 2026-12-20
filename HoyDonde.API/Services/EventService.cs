@@ -18,8 +18,13 @@ namespace HoyDonde.API.Services
         private readonly ILogger<EventService> _logger;
         private const string CollectionName = "events";
 
-        public EventService(FirestoreDb firestore, IAuthenticatedPersonaResolver personaResolver, ILogger<EventService> logger)
+        private readonly IAuditoriaOperacionWriter? _auditoria;
+
+        // La auditoría es opcional solo para no obligar a cada prueba que construye el servicio a
+        // pasarla; en la API siempre se inyecta (Program.cs).
+        public EventService(FirestoreDb firestore, IAuthenticatedPersonaResolver personaResolver, ILogger<EventService> logger, IAuditoriaOperacionWriter? auditoria = null)
         {
+            _auditoria = auditoria;
             _firestore = firestore;
             _personaResolver = personaResolver;
             _logger = logger;
@@ -101,6 +106,7 @@ namespace HoyDonde.API.Services
 
             var docRef = _firestore.Collection(CollectionName).Document(newEvent.Id);
             await docRef.SetAsync(newEvent);
+            await AuditarAsync(organizerId, OperacionesAuditoria.EventoCrear, newEvent.Id, $"Evento: {newEvent.Nombre}");
 
             return MapToResponse(newEvent);
         }
@@ -113,6 +119,7 @@ namespace HoyDonde.API.Services
                 throw new EventNotEditableException(eventId);
 
             ValidateForUpdate(request);
+            var cambios = DescribirCambios(evento, request);
 
             // No se toca el ciclo de estados (Estado) ni la propiedad (OrganizadorPersonaId) desde acá.
             evento.Nombre = request.Nombre;
@@ -136,6 +143,7 @@ namespace HoyDonde.API.Services
 
             var docRef = _firestore.Collection(CollectionName).Document(eventId);
             await docRef.SetAsync(evento, SetOptions.MergeAll);
+            await AuditarAsync(actorId, OperacionesAuditoria.EventoEditar, eventId, $"Evento: {evento.Nombre}. Cambios: {cambios}");
 
             return MapToResponse(evento);
         }
@@ -152,6 +160,7 @@ namespace HoyDonde.API.Services
 
             var docRef = _firestore.Collection(CollectionName).Document(eventId);
             await docRef.UpdateAsync("Estado", EventStatus.Publicado);
+            await AuditarAsync(actorId, OperacionesAuditoria.EventoPublicar, eventId, $"Evento: {evento.Nombre}");
         }
 
         public async Task CancelEventAsync(string eventId, string actorId)
@@ -168,7 +177,31 @@ namespace HoyDonde.API.Services
 
             var docRef = _firestore.Collection(CollectionName).Document(eventId);
             await docRef.UpdateAsync("Estado", EventStatus.Cancelado);
+            await AuditarAsync(actorId, OperacionesAuditoria.EventoCancelar, eventId, $"Evento: {evento.Nombre}. Estado anterior: {evento.Estado}");
         }
+
+        private Task AuditarAsync(string actorId, string operacion, string eventId, string detalle) =>
+            _auditoria?.RegistrarAsync(actorId, operacion, OperacionesAuditoria.TargetEvento, eventId, detalle) ?? Task.CompletedTask;
+
+        // Qué campos cambia una edición, para el Detalle de la auditoría (nombres de campo, no valores).
+        internal static string DescribirCambios(Event actual, EventUpdateRequest request)
+        {
+            var cambios = new List<string>();
+            if (actual.Nombre != request.Nombre) cambios.Add("nombre");
+            if (actual.Descripcion != request.Descripcion) cambios.Add("descripción");
+            if (actual.Ubicacion != request.Ubicacion) cambios.Add("ubicación");
+            if (!MismoInstante(actual.FechaInicio, request.FechaInicio) || !MismoInstante(actual.FechaFin, request.FechaFin)) cambios.Add("fechas");
+            if (actual.Categoria != request.Categoria) cambios.Add("categoría");
+            var tiposActuales = (actual.TicketTypes ?? new List<TicketType>()).Select(t => (t.Nombre, t.Precio, t.CantidadDisponible));
+            var tiposNuevos = (request.TicketGroups ?? new List<TicketGroupDto>()).Select(g => (g.Nombre, g.Precio, g.CantidadDisponible));
+            if (!tiposActuales.SequenceEqual(tiposNuevos)) cambios.Add("tipos de entrada");
+            return cambios.Count == 0 ? "ninguno" : string.Join(", ", cambios);
+        }
+
+        // Firestore guarda microsegundos y .NET ticks de 100 ns: una fecha que vuelve de Firestore
+        // no es bit a bit igual a la original aunque nadie la haya cambiado.
+        private static bool MismoInstante(DateTime a, DateTime b) =>
+            Math.Abs((a.ToUniversalTime() - b.ToUniversalTime()).Ticks) < TimeSpan.TicksPerMillisecond;
 
         // Lee el evento desde Firestore (nunca confía en un OrganizadorPersonaId recibido del
         // cliente) y valida que el actor autenticado (resuelto a PersonaId) sea el dueño antes

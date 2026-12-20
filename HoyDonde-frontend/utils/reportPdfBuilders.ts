@@ -1,5 +1,6 @@
 import { escapeHtml } from './reportPdf';
 import { formatFechaHora, formatPrecio } from './format';
+import { labelActorAuditoria, labelOperacionAuditoria, labelTargetTipoAuditoria } from '@/constants/reportFilterOptions';
 import type {
   ReporteEventoDetalle,
   ReporteAdminEventoDetalle,
@@ -159,9 +160,9 @@ export function buildSecurityAuditSectionHtml(auditorias: SecurityAuditReporteIt
     .map(
       (a) => `<tr>
         <td>${escapeHtml(formatFechaHora(a.timestamp))}</td>
-        <td>${escapeHtml(a.operacion)}</td>
-        <td>${escapeHtml(a.actorEmail ?? a.actorUsuarioId)}</td>
-        <td>${escapeHtml(a.targetTipo)}</td>
+        <td>${escapeHtml(labelOperacionAuditoria(a.operacion))}<br/><span class="muted">${escapeHtml(a.operacion)}</span></td>
+        <td>${escapeHtml(labelActorAuditoria(a))}</td>
+        <td>${escapeHtml(labelTargetTipoAuditoria(a.targetTipo))}</td>
         <td>${escapeHtml(a.targetId)}</td>
         <td>${escapeHtml(a.detalle)}</td>
       </tr>`

@@ -11,7 +11,14 @@ import { ChipSelectRow } from '@/components/reports/ChipSelectRow';
 import FormInput from '@/components/FormInput';
 import { SegmentedDateField } from '@/components/forms/SegmentedDateField';
 import { ACCIONES } from '@/constants/acciones';
-import { REPORT_OPERACIONES_AUDITORIA, REPORT_TARGET_TIPOS } from '@/constants/reportFilterOptions';
+import {
+  AUDIT_SYSTEM_ACTOR,
+  labelActorAuditoria,
+  labelOperacionAuditoria,
+  labelTargetTipoAuditoria,
+  REPORT_GRUPOS_OPERACIONES_AUDITORIA,
+  REPORT_TARGET_TIPOS,
+} from '@/constants/reportFilterOptions';
 import { borderWidth, colors, fonts, radii, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/services/APIService';
@@ -31,7 +38,17 @@ interface AppliedFilters {
   actor?: UsuarioResumenResponse;
   targetTipo?: SecurityAuditTargetTipo;
   targetId?: string;
+  texto?: string;
 }
+
+/** Entrada fija del selector de actor para las operaciones automáticas de la app (copias programadas). */
+const ACTOR_SISTEMA: UsuarioResumenResponse = {
+  usuarioId: AUDIT_SYSTEM_ACTOR,
+  personaId: AUDIT_SYSTEM_ACTOR,
+  email: 'Sistema (automático)',
+  activo: true,
+  rolesActivos: [],
+};
 
 function fetchErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -58,6 +75,7 @@ export default function AdminSecurityAuditsReportScreen() {
   const [selectedActor, setSelectedActor] = useState<UsuarioResumenResponse | undefined>(undefined);
   const [targetTipoDraft, setTargetTipoDraft] = useState<SecurityAuditTargetTipo | undefined>(undefined);
   const [targetIdDraft, setTargetIdDraft] = useState('');
+  const [textoDraft, setTextoDraft] = useState('');
   const [filterError, setFilterError] = useState<string | null>(null);
 
   const [actorPickerVisible, setActorPickerVisible] = useState(false);
@@ -101,6 +119,7 @@ export default function AdminSecurityAuditsReportScreen() {
         actorUsuarioId: filters.actor?.usuarioId,
         targetTipo: filters.targetTipo,
         targetId: filters.targetId || undefined,
+        texto: filters.texto || undefined,
       });
       setReport(data);
     } catch (err) {
@@ -141,6 +160,7 @@ export default function AdminSecurityAuditsReportScreen() {
       actor: selectedActor,
       targetTipo: targetTipoDraft,
       targetId: targetIdDraft.trim(),
+      texto: textoDraft.trim(),
     };
     setApplied(filters);
     runReport(filters);
@@ -153,6 +173,7 @@ export default function AdminSecurityAuditsReportScreen() {
     setSelectedActor(undefined);
     setTargetTipoDraft(undefined);
     setTargetIdDraft('');
+    setTextoDraft('');
     setFilterError(null);
     setApplied(null);
     setReport(null);
@@ -171,10 +192,11 @@ export default function AdminSecurityAuditsReportScreen() {
   const filtrosActivosLabel = useMemo(() => {
     if (!applied) return null;
     const partes: string[] = [];
-    if (applied.operacion) partes.push(applied.operacion);
+    if (applied.operacion) partes.push(labelOperacionAuditoria(applied.operacion));
     if (applied.actor) partes.push(applied.actor.email);
-    if (applied.targetTipo) partes.push(applied.targetTipo);
+    if (applied.targetTipo) partes.push(labelTargetTipoAuditoria(applied.targetTipo));
     if (applied.targetId) partes.push(`id: ${applied.targetId}`);
+    if (applied.texto) partes.push(`"${applied.texto}"`);
     return partes.length ? partes.join(' · ') : 'Sin filtros adicionales';
   }, [applied]);
 
@@ -183,22 +205,23 @@ export default function AdminSecurityAuditsReportScreen() {
     setExporting(true);
     try {
       const filtros = [{ label: 'Período efectivo', value: periodoEfectivoLabel ?? '' }];
-      if (applied.operacion) filtros.push({ label: 'Operación', value: applied.operacion });
+      if (applied.operacion) filtros.push({ label: 'Operación', value: labelOperacionAuditoria(applied.operacion) });
       if (applied.actor) filtros.push({ label: 'Actor', value: applied.actor.email });
-      if (applied.targetTipo) filtros.push({ label: 'Objetivo', value: applied.targetTipo });
+      if (applied.targetTipo) filtros.push({ label: 'Objetivo', value: labelTargetTipoAuditoria(applied.targetTipo) });
       if (applied.targetId) filtros.push({ label: 'Id de objetivo', value: applied.targetId });
+      if (applied.texto) filtros.push({ label: 'Texto en el detalle', value: applied.texto });
 
       const html = wrapReportDocument({
         eyebrow: 'HOYDONDE · ADMINISTRACIÓN',
-        title: 'Auditoría de seguridad',
+        title: 'Auditoría',
         periodoLabel: `Período: ${periodoEfectivoLabel}`,
         filtros,
         bodyHtml: buildSecurityAuditSectionHtml(report.auditorias),
         disclaimer:
-          'Esta auditoría refleja mutaciones de administración de seguridad (roles, acciones, usuarios), no movimientos de dinero: el MVP no procesa pagos reales.',
+          'Esta auditoría registra quién hizo cada operación de administración (roles, acciones, usuarios y altas de cuentas), del ciclo de vida de eventos, de asignación de Controles y de copias de seguridad. No registra movimientos de dinero.',
       });
 
-      const result = await generateAndShareReportPdf(html, 'Auditoría de seguridad');
+      const result = await generateAndShareReportPdf(html, 'Auditoría');
       if (!result.shared) {
         Alert.alert('PDF generado', `No se pudo abrir el selector para compartir en este dispositivo. El archivo quedó guardado en:\n${result.uri}`);
       }
@@ -211,7 +234,7 @@ export default function AdminSecurityAuditsReportScreen() {
 
   return (
     <View style={styles.container}>
-      <EditorialHeader eyebrow="ADMINISTRACIÓN" title="Auditoría de seguridad" subtitle="Mutaciones de roles, acciones y usuarios." showBack onRefresh={applied ? handleRefresh : undefined} />
+      <EditorialHeader eyebrow="ADMINISTRACIÓN" title="Auditoría" subtitle="Quién hizo qué y cuándo: seguridad, eventos y copias." showBack onRefresh={applied ? handleRefresh : undefined} />
 
       <ScrollView contentContainerStyle={styles.scroll}>
         <SectionDivider index="01" label="Filtros" />
@@ -232,7 +255,13 @@ export default function AdminSecurityAuditsReportScreen() {
           ) : null}
 
           <Text style={styles.fieldLabel}>Operación</Text>
-          <ChipSelectRow options={REPORT_OPERACIONES_AUDITORIA} selected={operacionDraft} onSelect={setOperacionDraft} />
+          <ChipSelectRow options={[]} selected={operacionDraft} onSelect={setOperacionDraft} allLabel="Todas" />
+          {REPORT_GRUPOS_OPERACIONES_AUDITORIA.map((grupo) => (
+            <View key={grupo.titulo} style={styles.operacionGrupo}>
+              <Text style={styles.operacionGrupoTitulo}>{grupo.titulo}</Text>
+              <ChipSelectRow options={grupo.opciones} selected={operacionDraft} onSelect={setOperacionDraft} showAll={false} />
+            </View>
+          ))}
 
           <Text style={[styles.fieldLabel, styles.fieldLabelSpaced]}>Objetivo</Text>
           <ChipSelectRow options={REPORT_TARGET_TIPOS} selected={targetTipoDraft} onSelect={setTargetTipoDraft} />
@@ -240,6 +269,7 @@ export default function AdminSecurityAuditsReportScreen() {
           <View style={styles.fieldLabelSpaced}>
             <FormInput label="Id de objetivo (opcional)" value={targetIdDraft} onChangeText={setTargetIdDraft} placeholder="Ej: ORGANIZADOR/EVENTO_CREAR" />
           </View>
+          <FormInput label="Buscar en el detalle (opcional)" value={textoDraft} onChangeText={setTextoDraft} placeholder="Ej: nombre de un evento o de un rol" />
 
           {puedeListarUsuarios ? (
             <>
@@ -300,12 +330,13 @@ export default function AdminSecurityAuditsReportScreen() {
               report.auditorias.map((item, index) => (
                 <Surface key={`${item.timestamp}-${index}`} style={styles.auditCard}>
                   <View style={styles.auditHeader}>
-                    <Text style={styles.auditOperacion}>{item.operacion}</Text>
+                    <Text style={styles.auditOperacion}>{labelOperacionAuditoria(item.operacion)}</Text>
                     <Text style={styles.auditFecha}>{formatFechaHora(item.timestamp)}</Text>
                   </View>
-                  <Text style={styles.auditMeta}>Actor: {item.actorEmail ?? item.actorUsuarioId}</Text>
+                  <Text style={styles.auditCodigo}>{item.operacion}</Text>
+                  <Text style={styles.auditMeta}>Actor: {labelActorAuditoria(item)}</Text>
                   <Text style={styles.auditMeta}>
-                    Objetivo: {item.targetTipo} · {item.targetId}
+                    Objetivo: {labelTargetTipoAuditoria(item.targetTipo)} · {item.targetId}
                   </Text>
                   {item.detalle ? <Text style={styles.auditDetalle}>{item.detalle}</Text> : null}
                 </Surface>
@@ -339,6 +370,16 @@ export default function AdminSecurityAuditsReportScreen() {
               >
                 <Text style={styles.sheetRowText}>Cualquier actor</Text>
               </Pressable>
+              <Pressable
+                style={styles.sheetRow}
+                onPress={() => {
+                  setSelectedActor(ACTOR_SISTEMA);
+                  setActorPickerVisible(false);
+                }}
+              >
+                <Text style={styles.sheetRowText}>Sistema (automático)</Text>
+                <Text style={styles.sheetRowMeta}>Copias automáticas y su retención</Text>
+              </Pressable>
               {usuariosLoading ? (
                 <Text style={styles.sheetHint}>Cargando usuarios…</Text>
               ) : usuarios.length === 0 ? (
@@ -370,6 +411,9 @@ export default function AdminSecurityAuditsReportScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.paper },
+  operacionGrupo: { marginTop: spacing.sm },
+  operacionGrupoTitulo: { fontFamily: fonts.medium, color: colors.inkSoft, fontSize: 12, marginBottom: spacing.xs },
+  auditCodigo: { fontFamily: fonts.regular, color: colors.inkSoft, fontSize: 11, marginBottom: 2 },
   scroll: { padding: spacing.lg, paddingBottom: spacing.xxl },
   card: { marginBottom: spacing.md },
   fieldHint: { fontFamily: fonts.regular, fontSize: 12, color: colors.inkSoft, marginBottom: spacing.sm },

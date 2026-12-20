@@ -95,6 +95,7 @@ export function wrapReportDocument(opts: {
     font-size: 11px;
   }
   .chip-muted { color: #6B6357; border-color: #D8CDBB; }
+  .muted { color: #6B6357; font-size: 9px; }
   table {
     width: 100%;
     border-collapse: collapse;

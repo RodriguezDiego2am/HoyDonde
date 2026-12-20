@@ -1,7 +1,7 @@
-import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { borderWidth, colors, fonts, radii, spacing } from '@/constants/theme';
+import { borderWidth, colors, fonts, radii, spacing } from "@/constants/theme";
 
 export interface ChipOption<T extends string> {
   value: T;
@@ -13,21 +13,38 @@ interface ChipSelectRowProps<T extends string> {
   selected: T | undefined;
   onSelect: (value: T | undefined) => void;
   allLabel?: string;
+  /** false para filas que comparten una única opción "Todos" con otras filas (filtros agrupados). */
+  showAll?: boolean;
 }
 
 /** Fila de chips de selección única con opción "Todos" (deselecciona), compartida por los filtros de estado/categoría/objetivo de los tres reportes. */
-export function ChipSelectRow<T extends string>({ options, selected, onSelect, allLabel = 'Todos' }: ChipSelectRowProps<T>) {
+export function ChipSelectRow<T extends string>({
+  options,
+  selected,
+  onSelect,
+  allLabel = "Todos",
+  showAll = true,
+}: ChipSelectRowProps<T>) {
   return (
     <View style={styles.row}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ selected: selected === undefined }}
-        accessibilityLabel={allLabel}
-        onPress={() => onSelect(undefined)}
-        style={[styles.chip, selected === undefined && styles.chipActive]}
-      >
-        <Text style={[styles.chipText, selected === undefined && styles.chipTextActive]}>{allLabel}</Text>
-      </Pressable>
+      {showAll ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ selected: selected === undefined }}
+          accessibilityLabel={allLabel}
+          onPress={() => onSelect(undefined)}
+          style={[styles.chip, selected === undefined && styles.chipActive]}
+        >
+          <Text
+            style={[
+              styles.chipText,
+              selected === undefined && styles.chipTextActive,
+            ]}
+          >
+            {allLabel}
+          </Text>
+        </Pressable>
+      ) : null}
       {options.map((opt) => {
         const active = selected === opt.value;
         return (
@@ -39,7 +56,9 @@ export function ChipSelectRow<T extends string>({ options, selected, onSelect, a
             onPress={() => onSelect(active ? undefined : opt.value)}
             style={[styles.chip, active && styles.chipActive]}
           >
-            <Text style={[styles.chipText, active && styles.chipTextActive]}>{opt.label}</Text>
+            <Text style={[styles.chipText, active && styles.chipTextActive]}>
+              {opt.label}
+            </Text>
           </Pressable>
         );
       })}
@@ -49,8 +68,8 @@ export function ChipSelectRow<T extends string>({ options, selected, onSelect, a
 
 const styles = StyleSheet.create({
   row: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: spacing.sm,
   },
   chip: {
@@ -68,7 +87,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     letterSpacing: 0.5,
     color: colors.ink,
-    textTransform: 'uppercase',
+    textTransform: "uppercase",
   },
   chipTextActive: {
     color: colors.paper,

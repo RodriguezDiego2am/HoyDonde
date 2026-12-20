@@ -1,3 +1,4 @@
+using System.Globalization;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,15 +35,22 @@ namespace HoyDonde.API.Services
             var audits = await _auditRepository.GetByRangoAsync(desde, hasta);
 
             var targetTipoFiltro = filter.TargetTipo?.ToString();
+            var texto = filter.Texto?.Trim();
             var filtrados = audits
                 .Where(a => string.IsNullOrEmpty(filter.Operacion) || a.Operacion == filter.Operacion)
                 .Where(a => string.IsNullOrEmpty(filter.ActorUsuarioId) || a.ActorUsuarioId == filter.ActorUsuarioId)
                 .Where(a => targetTipoFiltro == null || a.TargetTipo == targetTipoFiltro)
                 .Where(a => string.IsNullOrEmpty(filter.TargetId) || a.TargetId == filter.TargetId)
+                .Where(a => string.IsNullOrEmpty(texto) || ContieneSinAcentos(a.Detalle, texto))
                 .OrderByDescending(a => a.Timestamp)
                 .ToList();
 
-            var actorIds = filtrados.Select(a => a.ActorUsuarioId).Distinct();
+            // Los actores que no son un Usuario real (SISTEMA para las copias automáticas, vacío si
+            // no se pudo resolver) no se buscan: GetByIdsAsync usa referencias directas y un id
+            // vacío no es una referencia válida.
+            var actorIds = filtrados.Select(a => a.ActorUsuarioId)
+                .Where(id => !string.IsNullOrWhiteSpace(id) && id != FirestoreBackupService.SystemActor)
+                .Distinct();
             var actores = await _usuarioRepository.GetByIdsAsync(actorIds);
             var emailPorActor = actores.ToDictionary(u => u.Id, u => u.Email);
 
@@ -62,5 +70,9 @@ namespace HoyDonde.API.Services
                 }).ToList(),
             };
         }
+
+        private static bool ContieneSinAcentos(string? valor, string buscado) =>
+            !string.IsNullOrEmpty(valor) &&
+            CultureInfo.InvariantCulture.CompareInfo.IndexOf(valor, buscado, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
     }
 }

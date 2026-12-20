@@ -86,8 +86,12 @@ gcloud run deploy hoydonde-api \
   --region "$REGION" \
   --service-account "$RUNTIME_SERVICE_ACCOUNT" \
   --set-env-vars "Firebase__ProjectId=$FIREBASE_PROJECT_ID,FirestoreBackups__BucketName=$BACKUP_BUCKET" \
+  --min-instances=1 \
+  --no-cpu-throttling \
   --allow-unauthenticated
 ```
+
+`--min-instances=1 --no-cpu-throttling` mantiene una instancia siempre activa: es lo que permite que las copias automáticas programadas desde la app (y los workers de pagos) corran a horario. Sin esas opciones, Cloud Run apaga la API cuando no hay tráfico y la copia vencida se inicia recién cuando un Administrador abre el historial de copias.
 
 `--allow-unauthenticated` permite que Expo Go llegue a la API; las rutas de negocio siguen requiriendo su token Firebase. Verificá primero el endpoint sin autenticación y luego configurá la URL pública en Expo Go:
 
