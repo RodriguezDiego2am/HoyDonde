@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 
 import { BackupScheduleCard } from '@/components/backups/BackupScheduleCard';
+import { ChipOption, ChipSelectRow } from '@/components/reports/ChipSelectRow';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { AsyncStateView } from '@/components/ui/AsyncStateView';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -20,6 +21,21 @@ import {
   UpdateFirestoreBackupScheduleRequest,
 } from '@/services/backupService';
 import { formatFechaHora } from '@/utils/format';
+import { BackupFiltroTipo, filtrarBackups } from '@/utils/listFilters';
+
+const TIPO_OPCIONES: ChipOption<BackupFiltroTipo>[] = [
+  { value: 'manual', label: 'Manuales' },
+  { value: 'programada', label: 'Programadas' },
+  { value: 'previaRestauracion', label: 'Previas a restauración' },
+  { value: 'restauracion', label: 'Restauraciones' },
+];
+
+const ESTADO_OPCIONES: ChipOption<FirestoreBackupResponse['state']>[] = [
+  { value: 'Succeeded', label: 'Completadas' },
+  { value: 'Failed', label: 'Fallidas' },
+  { value: 'Running', label: 'En curso' },
+  { value: 'Pending', label: 'Pendientes' },
+];
 
 function operationLabel(backup: FirestoreBackupResponse): string {
   if (backup.operation === 'Import') return 'Restauración';
@@ -56,6 +72,14 @@ export default function AdminBackupsScreen() {
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const [savingSchedule, setSavingSchedule] = useState(false);
   const [scheduleSaved, setScheduleSaved] = useState(false);
+  const [tipoFiltro, setTipoFiltro] = useState<BackupFiltroTipo | undefined>(undefined);
+  const [estadoFiltro, setEstadoFiltro] = useState<FirestoreBackupResponse['state'] | undefined>(undefined);
+
+  // Filtro en memoria sobre el historial ya cargado: no cambia GET /api/backups (que además refresca operaciones en curso).
+  const backupsFiltrados = useMemo(
+    () => filtrarBackups(backups, { tipo: tipoFiltro, estado: estadoFiltro }),
+    [backups, tipoFiltro, estadoFiltro]
+  );
 
   const load = useCallback(async () => {
     if (!puedeAdministrar) return;
@@ -173,28 +197,42 @@ export default function AdminBackupsScreen() {
         ) : backups.length === 0 ? (
           <AsyncStateView variant="empty" icon="backup" message="Todavía no hay copias registradas." />
         ) : (
-          backups.map((backup) => {
-            const terminalExport = backup.operation === 'Export' && (backup.state === 'Succeeded' || backup.state === 'Failed');
-            return (
-              <Surface key={backup.id} style={styles.backupCard}>
-                <View style={styles.cardHeader}>
-                  <Text style={styles.cardTitle}>{operationLabel(backup)}</Text>
-                  <Text style={[styles.state, backup.state === 'Failed' && styles.stateFailed]}>{stateLabel(backup.state)}</Text>
-                </View>
-                <Text style={styles.meta}>Solicitada: {formatFechaHora(backup.createdAt)}</Text>
-                {backup.completedAt ? <Text style={styles.meta}>Finalizada: {formatFechaHora(backup.completedAt)}</Text> : null}
-                {backup.operation === 'Import' && backup.state === 'Pending' ? <Text style={styles.note}>Esperando que finalice la copia automática previa.</Text> : null}
-                {backup.operation === 'Export' && backup.state === 'Succeeded' ? (
-                  <View style={styles.actions}>
-                    <View style={styles.action}><ActionButton label="Restaurar" variant="secondary" onPress={() => setRestoreTarget(backup)} disabled={mutatingId !== null} /></View>
-                    <View style={styles.action}><ActionButton label="Eliminar copia" variant="danger" onPress={() => setDeleteTarget(backup)} disabled={mutatingId !== null} /></View>
+          <>
+            <View style={styles.filters}>
+              <Text style={styles.filterLabel}>TIPO</Text>
+              <ChipSelectRow options={TIPO_OPCIONES} selected={tipoFiltro} onSelect={setTipoFiltro} allLabel="Todos los tipos" />
+              <Text style={styles.filterLabel}>ESTADO</Text>
+              <ChipSelectRow options={ESTADO_OPCIONES} selected={estadoFiltro} onSelect={setEstadoFiltro} allLabel="Todos los estados" />
+              <Text style={styles.filterCount}>
+                {tipoFiltro || estadoFiltro ? `${backupsFiltrados.length} de ${backups.length} registros` : `${backups.length} registros`}
+              </Text>
+            </View>
+            {backupsFiltrados.length === 0 ? (
+              <AsyncStateView variant="empty" icon="filter-alt-off" message="Ningún registro coincide con el filtro." />
+            ) : null}
+            {backupsFiltrados.map((backup) => {
+              const terminalExport = backup.operation === 'Export' && (backup.state === 'Succeeded' || backup.state === 'Failed');
+              return (
+                <Surface key={backup.id} style={styles.backupCard}>
+                  <View style={styles.cardHeader}>
+                    <Text style={styles.cardTitle}>{operationLabel(backup)}</Text>
+                    <Text style={[styles.state, backup.state === 'Failed' && styles.stateFailed]}>{stateLabel(backup.state)}</Text>
                   </View>
-                ) : terminalExport ? (
-                  <View style={styles.actions}><View style={styles.action}><ActionButton label="Eliminar copia" variant="danger" onPress={() => setDeleteTarget(backup)} disabled={mutatingId !== null} /></View></View>
-                ) : null}
-              </Surface>
-            );
-          })
+                  <Text style={styles.meta}>Solicitada: {formatFechaHora(backup.createdAt)}</Text>
+                  {backup.completedAt ? <Text style={styles.meta}>Finalizada: {formatFechaHora(backup.completedAt)}</Text> : null}
+                  {backup.operation === 'Import' && backup.state === 'Pending' ? <Text style={styles.note}>Esperando que finalice la copia automática previa.</Text> : null}
+                  {backup.operation === 'Export' && backup.state === 'Succeeded' ? (
+                    <View style={styles.actions}>
+                      <View style={styles.action}><ActionButton label="Restaurar" variant="secondary" onPress={() => setRestoreTarget(backup)} disabled={mutatingId !== null} /></View>
+                      <View style={styles.action}><ActionButton label="Eliminar copia" variant="danger" onPress={() => setDeleteTarget(backup)} disabled={mutatingId !== null} /></View>
+                    </View>
+                  ) : terminalExport ? (
+                    <View style={styles.actions}><View style={styles.action}><ActionButton label="Eliminar copia" variant="danger" onPress={() => setDeleteTarget(backup)} disabled={mutatingId !== null} /></View></View>
+                  ) : null}
+                </Surface>
+              );
+            })}
+          </>
         )}
       </ScrollView>
 
@@ -230,6 +268,9 @@ const styles = StyleSheet.create({
   introDescription: { fontFamily: fonts.regular, color: colors.inkSoft, fontSize: 13, marginTop: 3, lineHeight: 18 },
   saved: { fontFamily: fonts.medium, color: colors.success, fontSize: 13, marginBottom: spacing.md },
   scheduleError: { fontFamily: fonts.medium, color: colors.error, fontSize: 13, marginBottom: spacing.md },
+  filters: { gap: spacing.sm, marginBottom: spacing.md },
+  filterLabel: { fontFamily: fonts.bold, fontSize: 11, letterSpacing: 1, color: colors.inkSoft },
+  filterCount: { fontFamily: fonts.medium, fontSize: 12, color: colors.inkSoft },
   backupCard: { marginBottom: spacing.md },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xs },
   cardTitle: { flex: 1, fontFamily: fonts.bold, color: colors.ink, fontSize: 15 },

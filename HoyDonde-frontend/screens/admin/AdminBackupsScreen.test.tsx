@@ -164,3 +164,36 @@ describe('AdminBackupsScreen', () => {
     expect(getByText('No se pudo completar la operación. Verificá tu conexión.')).toBeTruthy();
   });
 });
+
+describe('AdminBackupsScreen - filtros del historial', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockHasAccion = (accion) => accion === 'BACKUP_ADMINISTRAR';
+    mockGetSchedule.mockResolvedValue(disabledSchedule);
+    mockList.mockResolvedValue([
+      successfulExport,
+      { ...successfulExport, id: 'backup-2', kind: 'Scheduled', state: 'Failed' },
+    ]);
+  });
+
+  it('filtra en memoria por tipo y por estado, sin volver a consultar la API', async () => {
+    const { findByText, getByText, getByLabelText, queryByText } = render(<AdminBackupsScreen />);
+
+    await findByText('Copia manual de Firestore');
+    expect(getByText('Copia automática programada')).toBeTruthy();
+
+    fireEvent.press(getByLabelText('Programadas'));
+    expect(queryByText('Copia manual de Firestore')).toBeNull();
+    expect(getByText('Copia automática programada')).toBeTruthy();
+    expect(getByText('1 de 2 registros')).toBeTruthy();
+
+    fireEvent.press(getByLabelText('Completadas'));
+    expect(getByText('Ningún registro coincide con el filtro.')).toBeTruthy();
+
+    fireEvent.press(getByLabelText('Todos los tipos'));
+    expect(getByText('Copia manual de Firestore')).toBeTruthy();
+    expect(queryByText('Copia automática programada')).toBeNull();
+
+    expect(mockList).toHaveBeenCalledTimes(1);
+  });
+});

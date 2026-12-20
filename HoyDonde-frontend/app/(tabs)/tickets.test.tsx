@@ -201,3 +201,42 @@ describe('MisEntradasScreen', () => {
     expect(getAllByText('ticket-1').length).toBeGreaterThan(0);
   });
 });
+
+describe('MisEntradasScreen - filtros', () => {
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    mockAuthValue = { user: { uid: 'uid-1' }, initializing: false, hasAccion: () => true };
+  });
+
+  it('filtra por estado y por texto en memoria, y permite limpiar los filtros', async () => {
+    const getSpy = jest.spyOn(apiClient, 'get').mockResolvedValue({
+      data: [
+        ticket({ id: 't-util', eventoNombre: 'Festival de Verano' }),
+        ticket({ id: 't-usado', eventoNombre: 'Obra de Teatro', utilizable: false, estado: 'Usado', motivoNoUtilizable: 'Usado' }),
+      ],
+    } as any);
+
+    const { findByText, getByText, getByLabelText, queryByText } = render(<MisEntradasScreen />);
+
+    await findByText('Festival de Verano');
+    expect(getByText('Obra de Teatro')).toBeTruthy();
+
+    fireEvent.press(getByLabelText('Usadas'));
+    expect(queryByText('Festival de Verano')).toBeNull();
+    expect(getByText('Obra de Teatro')).toBeTruthy();
+    expect(getByText('1 de 2 entradas')).toBeTruthy();
+
+    fireEvent.press(getByLabelText('Todas'));
+    fireEvent.changeText(getByLabelText('Buscar por evento o tipo de entrada'), 'festival');
+    expect(getByText('Festival de Verano')).toBeTruthy();
+    expect(queryByText('Obra de Teatro')).toBeNull();
+
+    fireEvent.changeText(getByLabelText('Buscar por evento o tipo de entrada'), 'inexistente');
+    expect(getByText('Ninguna entrada coincide con el filtro.')).toBeTruthy();
+
+    fireEvent.press(getByText('Limpiar filtros'));
+    expect(getByText('Festival de Verano')).toBeTruthy();
+    expect(getByText('Obra de Teatro')).toBeTruthy();
+    expect(getSpy).toHaveBeenCalledTimes(1);
+  });
+});

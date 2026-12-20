@@ -1,19 +1,23 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import type { Href } from 'expo-router';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 
+import { SearchField } from '@/components/admin/SearchField';
+import { ChipSelectRow } from '@/components/reports/ChipSelectRow';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { AsyncStateView } from '@/components/ui/AsyncStateView';
 import { EditorialHeader } from '@/components/ui/EditorialHeader';
 import { StatusStamp, eventEstadoTone } from '@/components/ui/StatusStamp';
 import { TicketCard } from '@/components/ui/TicketCard';
 import { ACCIONES } from '@/constants/acciones';
+import { REPORT_CATEGORIAS, REPORT_ESTADOS } from '@/constants/reportFilterOptions';
 import { colors, fonts, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, EventResponse, eventService } from '@/services/APIService';
 import { formatFechaHora } from '@/utils/format';
+import { filtrarEventos } from '@/utils/listFilters';
 
 function fetchErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -33,6 +37,21 @@ export default function OrganizerEventsListScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [texto, setTexto] = useState('');
+  const [estadoFiltro, setEstadoFiltro] = useState<EventResponse['estado'] | undefined>(undefined);
+  const [categoriaFiltro, setCategoriaFiltro] = useState<string | undefined>(undefined);
+
+  // Filtro en memoria sobre GET /events/organizer/me (ya trae todos los eventos propios, cualquier estado).
+  const eventosFiltrados = useMemo(
+    () => filtrarEventos(events, { texto, estado: estadoFiltro, categoria: categoriaFiltro }),
+    [events, texto, estadoFiltro, categoriaFiltro]
+  );
+  const hayFiltro = texto.trim() !== '' || estadoFiltro !== undefined || categoriaFiltro !== undefined;
+  const limpiarFiltros = () => {
+    setTexto('');
+    setEstadoFiltro(undefined);
+    setCategoriaFiltro(undefined);
+  };
 
   const load = useCallback(async (mode: 'initial' | 'refresh') => {
     if (mode === 'initial') setLoading(true);
@@ -122,14 +141,33 @@ export default function OrganizerEventsListScreen() {
           hint='Usá "Crear evento" para empezar.'
         />
       ) : (
-        <FlatList
-          testID="organizer-events-list"
-          data={events}
-          keyExtractor={(item) => item.id}
-          renderItem={renderItem}
-          contentContainerStyle={styles.list}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.ink} />}
-        />
+        <>
+          <View style={styles.filters}>
+            <SearchField value={texto} onChangeText={setTexto} placeholder="Buscar por nombre o ubicación" />
+            <Text style={styles.filterLabel}>ESTADO</Text>
+            <ChipSelectRow options={REPORT_ESTADOS} selected={estadoFiltro} onSelect={setEstadoFiltro} allLabel="Todos los estados" />
+            <Text style={styles.filterLabel}>CATEGORÍA</Text>
+            <ChipSelectRow options={REPORT_CATEGORIAS} selected={categoriaFiltro} onSelect={setCategoriaFiltro} allLabel="Todas las categorías" />
+            <Text style={styles.filterCount}>
+              {hayFiltro ? `${eventosFiltrados.length} de ${events.length} eventos` : `${events.length} eventos`}
+            </Text>
+          </View>
+          {eventosFiltrados.length === 0 ? (
+            <View style={styles.emptyFiltered}>
+              <AsyncStateView variant="empty" icon="filter-alt-off" message="Ningún evento coincide con el filtro." />
+              <ActionButton label="Limpiar filtros" variant="secondary" onPress={limpiarFiltros} />
+            </View>
+          ) : (
+            <FlatList
+              testID="organizer-events-list"
+              data={eventosFiltrados}
+              keyExtractor={(item) => item.id}
+              renderItem={renderItem}
+              contentContainerStyle={styles.list}
+              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.ink} />}
+            />
+          )}
+        </>
       )}
     </View>
   );
@@ -147,6 +185,27 @@ const styles = StyleSheet.create({
   },
   secondaryButtonSpacing: {
     marginLeft: spacing.sm,
+  },
+  filters: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    gap: spacing.sm,
+  },
+  filterLabel: {
+    fontFamily: fonts.bold,
+    fontSize: 11,
+    letterSpacing: 1,
+    color: colors.inkSoft,
+  },
+  filterCount: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    color: colors.inkSoft,
+  },
+  emptyFiltered: {
+    flex: 1,
+    padding: spacing.lg,
+    gap: spacing.md,
   },
   list: {
     padding: spacing.lg,

@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 
+import { SearchField } from '@/components/admin/SearchField';
+import { ChipOption, ChipSelectRow } from '@/components/reports/ChipSelectRow';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { StampTone, StatusStamp } from '@/components/ui/StatusStamp';
 import { TicketCard } from '@/components/ui/TicketCard';
@@ -11,6 +13,15 @@ import { colors, fonts, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError, TicketResponse, ticketService } from '@/services/APIService';
 import { formatFechaHora, formatPrecio } from '@/utils/format';
+import { EntradaFiltroEstado, filtrarEntradas } from '@/utils/listFilters';
+
+const ESTADO_OPCIONES: ChipOption<EntradaFiltroEstado>[] = [
+  { value: 'utilizable', label: 'Utilizables' },
+  { value: 'usado', label: 'Usadas' },
+  { value: 'finalizado', label: 'Evento finalizado' },
+  { value: 'cancelado', label: 'Evento cancelado' },
+  { value: 'anulado', label: 'Anuladas' },
+];
 
 /** Estado visual del ticket: siempre con texto explícito además del color, nunca solo tono. */
 function ticketDisplay(ticket: TicketResponse): { label: string; tone: StampTone } {
@@ -47,6 +58,19 @@ export default function MisEntradasScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [qrTicket, setQrTicket] = useState<TicketResponse | null>(null);
+  const [texto, setTexto] = useState('');
+  const [estadoFiltro, setEstadoFiltro] = useState<EntradaFiltroEstado | undefined>(undefined);
+
+  // Filtro en memoria sobre las entradas ya cargadas: sobrevive al refresh y no consulta al servidor.
+  const ticketsFiltrados = useMemo(
+    () => filtrarEntradas(tickets, { texto, estado: estadoFiltro }),
+    [tickets, texto, estadoFiltro]
+  );
+  const hayFiltro = texto.trim() !== '' || estadoFiltro !== undefined;
+  const limpiarFiltros = () => {
+    setTexto('');
+    setEstadoFiltro(undefined);
+  };
 
   const puedeVerEntradas = hasAccion('TICKET_VER_PROPIO');
 
@@ -196,14 +220,38 @@ export default function MisEntradasScreen() {
           <Text style={styles.gateText}>Todavía no compraste ninguna entrada.</Text>
         </View>
       ) : (
-        <FlatList
-          testID="tickets-list"
-          data={tickets}
-          keyExtractor={(item) => item.id}
-          renderItem={renderItem}
-          contentContainerStyle={styles.list}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.ink} />}
-        />
+        <>
+          <View style={styles.filters}>
+            <SearchField value={texto} onChangeText={setTexto} placeholder="Buscar por evento o tipo de entrada" />
+            <ChipSelectRow
+              options={ESTADO_OPCIONES}
+              selected={estadoFiltro}
+              onSelect={setEstadoFiltro}
+              allLabel="Todas"
+            />
+            <Text style={styles.filterCount}>
+              {hayFiltro ? `${ticketsFiltrados.length} de ${tickets.length} entradas` : `${tickets.length} entradas`}
+            </Text>
+          </View>
+          {ticketsFiltrados.length === 0 ? (
+            <View style={styles.gateWrap}>
+              <MaterialIcons name="filter-alt-off" size={36} color={colors.inkSoft} />
+              <Text style={styles.gateText}>Ninguna entrada coincide con el filtro.</Text>
+              <View style={styles.gateButton}>
+                <ActionButton label="Limpiar filtros" variant="secondary" onPress={limpiarFiltros} />
+              </View>
+            </View>
+          ) : (
+            <FlatList
+              testID="tickets-list"
+              data={ticketsFiltrados}
+              keyExtractor={(item) => item.id}
+              renderItem={renderItem}
+              contentContainerStyle={styles.list}
+              refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.ink} />}
+            />
+          )}
+        </>
       )}
 
       {qrTicket ? (
@@ -289,6 +337,16 @@ const styles = StyleSheet.create({
     fontFamily: fonts.medium,
     color: colors.error,
     textAlign: 'center',
+  },
+  filters: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    gap: spacing.sm,
+  },
+  filterCount: {
+    fontFamily: fonts.medium,
+    fontSize: 12,
+    color: colors.inkSoft,
   },
   list: {
     padding: spacing.lg,

@@ -135,3 +135,47 @@ describe('OrganizerEventsListScreen', () => {
     expect(queryByText('Reportes')).toBeNull();
   });
 });
+
+describe('OrganizerEventsListScreen - filtros', () => {
+  beforeEach(() => {
+    jest.restoreAllMocks();
+    mockHasAccion = () => true;
+  });
+
+  it('filtra en memoria por estado, categoría y texto', async () => {
+    const getSpy = jest.spyOn(apiClient, 'get').mockResolvedValue({
+      data: [
+        evento({ id: 'e1', nombre: 'Festival de Verano', estado: 'Borrador', categoria: 'Musica' }),
+        evento({ id: 'e2', nombre: 'Maratón Anual', estado: 'Publicado', categoria: 'Deportes', ubicacion: 'Costanera' }),
+        evento({ id: 'e3', nombre: 'Recital Viejo', estado: 'Finalizado', categoria: 'Musica' }),
+      ],
+    } as any);
+
+    const { findByText, getByText, getByLabelText, queryByText } = render(<OrganizerEventsListScreen />);
+
+    await findByText('Festival de Verano');
+    expect(getByText('3 eventos')).toBeTruthy();
+
+    fireEvent.press(getByLabelText('Finalizado'));
+    expect(getByText('Recital Viejo')).toBeTruthy();
+    expect(queryByText('Festival de Verano')).toBeNull();
+    expect(getByText('1 de 3 eventos')).toBeTruthy();
+
+    fireEvent.press(getByLabelText('Todos los estados'));
+    fireEvent.press(getByLabelText('Deportes'));
+    expect(getByText('Maratón Anual')).toBeTruthy();
+    expect(queryByText('Recital Viejo')).toBeNull();
+
+    fireEvent.press(getByLabelText('Todas las categorías'));
+    fireEvent.changeText(getByLabelText('Buscar por nombre o ubicación'), 'costanera');
+    expect(getByText('Maratón Anual')).toBeTruthy();
+    expect(queryByText('Festival de Verano')).toBeNull();
+
+    fireEvent.changeText(getByLabelText('Buscar por nombre o ubicación'), 'nada');
+    expect(getByText('Ningún evento coincide con el filtro.')).toBeTruthy();
+    fireEvent.press(getByText('Limpiar filtros'));
+    expect(getByText('Festival de Verano')).toBeTruthy();
+
+    expect(getSpy).toHaveBeenCalledTimes(1);
+  });
+});
