@@ -17,12 +17,16 @@ const mockList = jest.fn();
 const mockCreateManual = jest.fn();
 const mockRestore = jest.fn();
 const mockDelete = jest.fn();
+const mockGetSchedule = jest.fn();
+const mockUpdateSchedule = jest.fn();
 jest.mock('@/services/backupService', () => ({
   backupService: {
     list: (...args: unknown[]) => mockList(...args),
     createManual: (...args: unknown[]) => mockCreateManual(...args),
     restore: (...args: unknown[]) => mockRestore(...args),
     delete: (...args: unknown[]) => mockDelete(...args),
+    getSchedule: (...args: unknown[]) => mockGetSchedule(...args),
+    updateSchedule: (...args: unknown[]) => mockUpdateSchedule(...args),
   },
 }));
 
@@ -38,6 +42,17 @@ const successfulExport = {
   completedAt: '2026-06-01T12:01:00.000Z',
 };
 
+const disabledSchedule = {
+  enabled: false,
+  frequency: 'Daily',
+  hourLocal: 3,
+  dayOfWeek: null,
+  retentionCount: 7,
+  nextRunAt: null,
+  lastRunAt: null,
+  timeZone: 'America/Argentina/Buenos_Aires',
+};
+
 describe('AdminBackupsScreen', () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -46,6 +61,12 @@ describe('AdminBackupsScreen', () => {
     mockCreateManual.mockResolvedValue(successfulExport);
     mockRestore.mockResolvedValue({ ...successfulExport, id: 'restore-1', operation: 'Import', kind: 'Restore', state: 'Pending' });
     mockDelete.mockResolvedValue(undefined);
+    mockGetSchedule.mockResolvedValue(disabledSchedule);
+    mockUpdateSchedule.mockImplementation(async (request) => ({
+      ...disabledSchedule,
+      ...request,
+      nextRunAt: request.enabled ? '2026-06-02T09:00:00.000Z' : null,
+    }));
   });
 
   it('no muestra los controles de copia sin BACKUP_ADMINISTRAR', () => {
@@ -93,5 +114,53 @@ describe('AdminBackupsScreen', () => {
     fireEvent.press(getByText('Eliminar definitivamente'));
 
     await waitFor(() => expect(mockDelete).toHaveBeenCalledWith('backup-1'));
+  });
+
+  it('activa la copia automática semanal y guarda la programación elegida', async () => {
+    mockHasAccion = (accion) => accion === 'BACKUP_ADMINISTRAR';
+    const { findByText, getByLabelText, getByText } = render(<AdminBackupsScreen />);
+
+    await findByText('Las copias automáticas están desactivadas.');
+    fireEvent(getByLabelText('Activar copias automáticas'), 'valueChange', true);
+    fireEvent.press(getByText('Semanal'));
+    fireEvent.press(getByLabelText('viernes'));
+    fireEvent.press(getByLabelText('Aumentar hora'));
+    fireEvent.press(getByLabelText('Disminuir copias a conservar'));
+
+    expect(getByText('Todos los viernes a las 04:00 (hora de Argentina). Se conservan las últimas 6 copias automáticas.')).toBeTruthy();
+    fireEvent.press(getByText('Guardar programación'));
+
+    await waitFor(() =>
+      expect(mockUpdateSchedule).toHaveBeenCalledWith({ enabled: true, frequency: 'Weekly', dayOfWeek: 5, hourLocal: 4, retentionCount: 6 }),
+    );
+    expect(await findByText('Programación guardada.')).toBeTruthy();
+    expect(getByText(/Próxima copia:/)).toBeTruthy();
+  });
+
+  it('no permite guardar si la programación no cambió', async () => {
+    mockHasAccion = (accion) => accion === 'BACKUP_ADMINISTRAR';
+    const { findByText, getByText } = render(<AdminBackupsScreen />);
+
+    await findByText('Las copias automáticas están desactivadas.');
+    fireEvent.press(getByText('Guardar programación'));
+
+    expect(mockUpdateSchedule).not.toHaveBeenCalled();
+  });
+
+  it('identifica las copias automáticas programadas en el historial', async () => {
+    mockHasAccion = (accion) => accion === 'BACKUP_ADMINISTRAR';
+    mockList.mockResolvedValue([{ ...successfulExport, id: 'scheduled-1', kind: 'Scheduled' }]);
+    const { findByText } = render(<AdminBackupsScreen />);
+
+    expect(await findByText('Copia automática programada')).toBeTruthy();
+  });
+
+  it('muestra el historial aunque falle la carga de la programación', async () => {
+    mockHasAccion = (accion) => accion === 'BACKUP_ADMINISTRAR';
+    mockGetSchedule.mockRejectedValue(new Error('network'));
+    const { findByText, getByText } = render(<AdminBackupsScreen />);
+
+    expect(await findByText('Copia manual de Firestore')).toBeTruthy();
+    expect(getByText('No se pudo completar la operación. Verificá tu conexión.')).toBeTruthy();
   });
 });

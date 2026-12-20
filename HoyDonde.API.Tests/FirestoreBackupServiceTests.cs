@@ -284,5 +284,55 @@ namespace HoyDonde.API.Tests
             repository.Verify(r => r.DeleteAsync(It.IsAny<string>()), Times.Never);
             audits.Verify(r => r.RegistrarAsync(It.Is<SecurityAudit>(a => a.Operacion == "BACKUP_DELETE_FAILED")), Times.Once);
         }
+    
+        [Fact]
+        public async Task CreateScheduledAsync_RecordsSystemActor_AndScheduledKind()
+        {
+            var (service, _, managed, audits, records) = CreateSut();
+            managed.Setup(c => c.StartExportAsync(It.IsAny<string>()))
+                .ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/scheduled-1" });
+
+            var result = await service.CreateScheduledAsync();
+
+            var backup = Assert.Single(records);
+            Assert.Equal(FirestoreBackup.BackupKind.Scheduled, backup.Kind);
+            Assert.Equal(FirestoreBackupService.SystemActor, backup.RequestedByUsuarioId);
+            Assert.Equal(FirestoreBackup.BackupState.Running, result.State);
+            audits.Verify(r => r.RegistrarAsync(It.Is<SecurityAudit>(a =>
+                a.Operacion == "BACKUP_CREATE_ATTEMPT" && a.ActorUsuarioId == FirestoreBackupService.SystemActor)), Times.Once);
+        }
+
+        [Fact]
+        public async Task DeleteScheduledBySystemAsync_RefusesAManualBackup()
+        {
+            var (service, repository, managed, _, records) = CreateSut();
+            records.Add(new FirestoreBackup
+            {
+                Id = "manual-1", Kind = FirestoreBackup.BackupKind.Manual, Operation = FirestoreBackup.BackupOperation.Export,
+                State = FirestoreBackup.BackupState.Succeeded, StorageUri = "gs://test-project.appspot.com/firestore-backups/manual-1",
+            });
+
+            await Assert.ThrowsAsync<HoyDonde.API.Exceptions.BackupNoEliminableException>(() => service.DeleteScheduledBySystemAsync("manual-1"));
+            managed.Verify(c => c.DeleteExportObjectsAsync(It.IsAny<string>()), Times.Never);
+            repository.Verify(r => r.DeleteAsync(It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task DeleteScheduledBySystemAsync_DeletesAScheduledBackup_AuditedAsSystem()
+        {
+            var (service, repository, managed, audits, records) = CreateSut();
+            records.Add(new FirestoreBackup
+            {
+                Id = "scheduled-1", Kind = FirestoreBackup.BackupKind.Scheduled, Operation = FirestoreBackup.BackupOperation.Export,
+                State = FirestoreBackup.BackupState.Succeeded, StorageUri = "gs://test-project.appspot.com/firestore-backups/scheduled-1",
+            });
+
+            await service.DeleteScheduledBySystemAsync("scheduled-1");
+
+            managed.Verify(c => c.DeleteExportObjectsAsync("gs://test-project.appspot.com/firestore-backups/scheduled-1"), Times.Once);
+            repository.Verify(r => r.DeleteAsync("scheduled-1"), Times.Once);
+            audits.Verify(r => r.RegistrarAsync(It.Is<SecurityAudit>(a =>
+                a.Operacion == "BACKUP_DELETE_SUCCEEDED" && a.ActorUsuarioId == FirestoreBackupService.SystemActor)), Times.Once);
+        }
     }
 }

@@ -41,6 +41,7 @@ namespace HoyDonde.API.Middleware
                 [typeof(ReporteRangoInvalidoException)] = (HttpStatusCode.BadRequest, "REPORT_RANGE_INVALID", ex => ex.Message),
                 [typeof(ReporteFiltroInvalidoException)] = (HttpStatusCode.BadRequest, "REPORT_FILTER_INVALID", ex => ex.Message),
                 [typeof(BackupEliminacionNoConfirmadaException)] = (HttpStatusCode.BadRequest, "BACKUP_DELETE_NOT_CONFIRMED", ex => ex.Message),
+                [typeof(BackupProgramacionInvalidaException)] = (HttpStatusCode.BadRequest, "BACKUP_SCHEDULE_INVALID", ex => ex.Message),
                 [typeof(ArgumentException)] = (HttpStatusCode.BadRequest, "VALIDATION_ERROR", ex => ex.Message),
 
                 [typeof(EventNotFoundException)] = (HttpStatusCode.NotFound, "EVENT_NOT_FOUND", ex => ex.Message),

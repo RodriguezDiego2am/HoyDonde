@@ -13,11 +13,17 @@ namespace HoyDonde.API.Services
 {
     /// <summary>
     /// Orchestrates metadata and native long-running Firestore operations. Polling occurs on an
-    /// administrator history read: there is deliberately no scheduler or Cloud Function.
+    /// administrator history read and on every tick of the automatic-backup scheduler
+    /// (FirestoreBackupScheduleService); there is no Cloud Function.
     /// </summary>
     public class FirestoreBackupService : IFirestoreBackupService
     {
-        private const string TargetTipo = "FirestoreBackup";
+        public const string TargetTipo = "FirestoreBackup";
+
+        // Actor de las operaciones que dispara la propia aplicación (copias programadas y su
+        // retención). Mismo patrón que UserService.SelfRegistrationActor: nunca es un UsuarioId real.
+        public const string SystemActor = "SISTEMA";
+        private static readonly (string UsuarioId, string PersonaId) SystemActorIds = (SystemActor, SystemActor);
         private readonly IFirestoreBackupRepository _backupRepository;
         private readonly IManagedFirestoreBackupClient _managedClient;
         private readonly IUsuarioRepository _usuarioRepository;
@@ -55,6 +61,32 @@ namespace HoyDonde.API.Services
 
         public async Task<IReadOnlyList<FirestoreBackupResponseDto>> ListAsync()
         {
+            await ProcessPendingOperationsAsync();
+            // Re-read so a restore started through a separate document lookup is reflected in this
+            // same response rather than waiting for the next manual refresh.
+            var backups = await _backupRepository.GetAllAsync();
+            return backups.OrderByDescending(b => b.CreatedAt).Select(ToResponse).ToList();
+        }
+
+        public async Task<FirestoreBackupResponseDto> CreateScheduledAsync()
+        {
+            var backup = NewExport(FirestoreBackup.BackupKind.Scheduled, SystemActorIds);
+            await _backupRepository.CreateAsync(backup);
+            await AuditAsync(backup, "BACKUP_CREATE_ATTEMPT");
+            await StartExportAsync(backup, SystemActorIds);
+            return ToResponse(backup);
+        }
+
+        public async Task DeleteScheduledBySystemAsync(string backupId)
+        {
+            var backup = await _backupRepository.GetByIdAsync(backupId);
+            if (backup == null) throw new BackupNoEncontradoException();
+            if (backup.Kind != FirestoreBackup.BackupKind.Scheduled) throw new BackupNoEliminableException();
+            await DeleteExportAsync(backup, SystemActorIds);
+        }
+
+        public async Task ProcessPendingOperationsAsync()
+        {
             var backups = await _backupRepository.GetAllAsync();
             foreach (var backup in backups.Where(b => b.State == FirestoreBackup.BackupState.Running && !string.IsNullOrWhiteSpace(b.ManagedOperationName)))
             {
@@ -76,10 +108,6 @@ namespace HoyDonde.API.Services
                     await FailPendingRestoreAsync(restore.Id);
                 }
             }
-            // Re-read so a restore started through a separate document lookup is reflected in this
-            // same response rather than waiting for the next manual refresh.
-            backups = await _backupRepository.GetAllAsync();
-            return backups.OrderByDescending(b => b.CreatedAt).Select(ToResponse).ToList();
         }
 
         public async Task<FirestoreBackupResponseDto> RestoreAsync(string actorExternalSubjectId, string backupId)
@@ -133,6 +161,17 @@ namespace HoyDonde.API.Services
             var actor = await ResolveActorAsync(actorExternalSubjectId);
             var backup = await _backupRepository.GetByIdAsync(backupId);
             if (backup == null) throw new BackupNoEncontradoException();
+            if (backup.Operation != FirestoreBackup.BackupOperation.Export ||
+                backup.State is FirestoreBackup.BackupState.Pending or FirestoreBackup.BackupState.Running)
+            {
+                throw new BackupNoEliminableException();
+            }
+
+            await DeleteExportAsync(backup, actor);
+        }
+
+        private async Task DeleteExportAsync(FirestoreBackup backup, (string UsuarioId, string PersonaId) actor)
+        {
             if (backup.Operation != FirestoreBackup.BackupOperation.Export ||
                 backup.State is FirestoreBackup.BackupState.Pending or FirestoreBackup.BackupState.Running)
             {

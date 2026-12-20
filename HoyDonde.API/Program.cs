@@ -265,6 +265,11 @@ builder.Services.AddScoped<ISecurityAuditReportService, SecurityAuditReportServi
 // nativos), separado detrás de una interfaz para no depender del emulador en pruebas de servicio.
 builder.Services.AddScoped<IFirestoreBackupRepository, FirestoreBackupRepository>();
 builder.Services.AddScoped<IFirestoreBackupService, FirestoreBackupService>();
+// Copias automáticas: la programación vive en Firestore y la administra el Administrador desde la
+// app; el worker solo revisa cada pocos minutos si alguna está vencida.
+builder.Services.AddScoped<IFirestoreBackupScheduleRepository, FirestoreBackupScheduleRepository>();
+builder.Services.AddScoped<IFirestoreBackupScheduleService, FirestoreBackupScheduleService>();
+builder.Services.AddHostedService<FirestoreBackupSchedulerWorker>();
 builder.Services.AddHttpClient<IManagedFirestoreBackupClient, ManagedFirestoreBackupClient>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(30);

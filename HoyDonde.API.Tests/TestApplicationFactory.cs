@@ -186,6 +186,16 @@ namespace HoyDonde.API.Tests
                 var backupServiceDescriptor = services.SingleOrDefault(d => d.ServiceType == typeof(IFirestoreBackupService));
                 if (backupServiceDescriptor != null) services.Remove(backupServiceDescriptor);
 
+                // Copias automáticas: mismo tratamiento (dependen de FirestoreDb). El worker queda
+                // apagado para que ningún test dispare un ciclo del programador.
+                foreach (var descriptor in services.Where(d =>
+                    d.ServiceType == typeof(IFirestoreBackupScheduleRepository) ||
+                    d.ServiceType == typeof(IFirestoreBackupScheduleService) ||
+                    d.ImplementationType == typeof(FirestoreBackupSchedulerWorker)).ToList())
+                {
+                    services.Remove(descriptor);
+                }
+
                 // Etapa 5 del refactor de seguridad: SecurityAdminController se prueba contra
                 // MockSecurityAdminService directamente (mismo patrón que MockEventService), no
                 // contra la implementación real -esa se cubre en tests de servicio/integración
@@ -240,6 +250,8 @@ namespace HoyDonde.API.Tests
                 services.AddSingleton(Mock.Of<IControlAsignacionRepository>());
                 services.AddSingleton(Mock.Of<IFirestoreBackupRepository>());
                 services.AddSingleton(Mock.Of<IFirestoreBackupService>());
+                services.AddSingleton(Mock.Of<IFirestoreBackupScheduleRepository>());
+                services.AddSingleton(Mock.Of<IFirestoreBackupScheduleService>());
 
                 // Add Fake Authentication
                 services.AddAuthentication("Test")

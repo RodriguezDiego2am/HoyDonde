@@ -96,9 +96,47 @@ namespace HoyDonde.API.Tests
             Assert.Equal(Acciones.BackupAdministrar, ((Microsoft.AspNetCore.Authorization.AuthorizeAttribute)attribute).Policy);
         }
 
-        private static BackupsController CreateController(IFirestoreBackupService service, string uid)
+        [Fact]
+        public async Task Listar_FirstGivesTheSchedulerAChanceToCatchUp()
         {
-            var controller = new BackupsController(service);
+            var service = new Mock<IFirestoreBackupService>();
+            service.Setup(s => s.ListAsync()).ReturnsAsync(new List<FirestoreBackupResponseDto>());
+            var schedule = new Mock<IFirestoreBackupScheduleService>();
+            var controller = CreateController(service.Object, "admin-uid", schedule.Object);
+
+            await controller.Listar();
+
+            schedule.Verify(s => s.RunDueAsync(It.IsAny<System.Threading.CancellationToken>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task ActualizarProgramacion_PassesTheTokenActor_AndReturnsTheSchedule()
+        {
+            var schedule = new Mock<IFirestoreBackupScheduleService>();
+            var request = new UpdateFirestoreBackupScheduleRequestDto { Enabled = true, HourLocal = 3, RetentionCount = 7 };
+            schedule.Setup(s => s.UpdateAsync("admin-uid", request)).ReturnsAsync(new FirestoreBackupScheduleResponseDto { Enabled = true });
+            var controller = CreateController(Mock.Of<IFirestoreBackupService>(), "admin-uid", schedule.Object);
+
+            var result = await controller.ActualizarProgramacion(request);
+
+            var ok = Assert.IsType<OkObjectResult>(result);
+            Assert.True(Assert.IsType<FirestoreBackupScheduleResponseDto>(ok.Value).Enabled);
+        }
+
+        [Fact]
+        public async Task ObtenerProgramacion_ReturnsTheSchedule()
+        {
+            var schedule = new Mock<IFirestoreBackupScheduleService>();
+            schedule.Setup(s => s.GetAsync()).ReturnsAsync(new FirestoreBackupScheduleResponseDto { HourLocal = 3 });
+            var controller = CreateController(Mock.Of<IFirestoreBackupService>(), "admin-uid", schedule.Object);
+
+            var ok = Assert.IsType<OkObjectResult>(await controller.ObtenerProgramacion());
+            Assert.Equal(3, Assert.IsType<FirestoreBackupScheduleResponseDto>(ok.Value).HourLocal);
+        }
+
+        private static BackupsController CreateController(IFirestoreBackupService service, string uid, IFirestoreBackupScheduleService? schedule = null)
+        {
+            var controller = new BackupsController(service, schedule ?? Mock.Of<IFirestoreBackupScheduleService>());
             controller.ControllerContext = new ControllerContext
             {
                 HttpContext = new DefaultHttpContext

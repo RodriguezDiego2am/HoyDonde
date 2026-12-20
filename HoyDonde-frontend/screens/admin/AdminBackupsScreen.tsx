@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 
+import { BackupScheduleCard } from '@/components/backups/BackupScheduleCard';
 import { ActionButton } from '@/components/ui/ActionButton';
 import { AsyncStateView } from '@/components/ui/AsyncStateView';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
@@ -12,12 +13,19 @@ import { ACCIONES } from '@/constants/acciones';
 import { colors, fonts, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/services/APIService';
-import { backupService, FirestoreBackupResponse } from '@/services/backupService';
+import {
+  backupService,
+  FirestoreBackupResponse,
+  FirestoreBackupScheduleResponse,
+  UpdateFirestoreBackupScheduleRequest,
+} from '@/services/backupService';
 import { formatFechaHora } from '@/utils/format';
 
 function operationLabel(backup: FirestoreBackupResponse): string {
   if (backup.operation === 'Import') return 'Restauración';
-  return backup.kind === 'AutomaticPreRestore' ? 'Copia automática previa a restauración' : 'Copia manual de Firestore';
+  if (backup.kind === 'AutomaticPreRestore') return 'Copia automática previa a restauración';
+  if (backup.kind === 'Scheduled') return 'Copia automática programada';
+  return 'Copia manual de Firestore';
 }
 
 function stateLabel(state: FirestoreBackupResponse['state']): string {
@@ -33,7 +41,7 @@ function errorMessage(error: unknown): string {
   return 'No se pudo completar la operación. Verificá tu conexión.';
 }
 
-/** Manual native Firestore export/import history. Polling happens only when the administrator refreshes this screen. */
+/** Copias de Firestore administradas desde la app: copia manual, programación automática, historial, restauración y eliminación. */
 export default function AdminBackupsScreen() {
   const { hasAccion } = useAuth();
   const puedeAdministrar = hasAccion(ACCIONES.BACKUP_ADMINISTRAR);
@@ -44,19 +52,42 @@ export default function AdminBackupsScreen() {
   const [mutatingId, setMutatingId] = useState<string | null>(null);
   const [restoreTarget, setRestoreTarget] = useState<FirestoreBackupResponse | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<FirestoreBackupResponse | null>(null);
+  const [schedule, setSchedule] = useState<FirestoreBackupScheduleResponse | null>(null);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [scheduleSaved, setScheduleSaved] = useState(false);
 
   const load = useCallback(async () => {
     if (!puedeAdministrar) return;
     setLoading(true);
     setError(null);
-    try {
-      setBackups(await backupService.list());
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
+    // La programación y el historial se cargan por separado: si falla uno, el otro sigue visible.
+    const [historial, programacion] = await Promise.allSettled([backupService.list(), backupService.getSchedule()]);
+    if (historial.status === 'fulfilled') setBackups(historial.value);
+    else setError(errorMessage(historial.reason));
+    if (programacion.status === 'fulfilled') {
+      setSchedule(programacion.value);
+      setScheduleError(null);
+    } else {
+      setScheduleError(errorMessage(programacion.reason));
     }
+    setLoading(false);
   }, [puedeAdministrar]);
+
+  const saveSchedule = async (request: UpdateFirestoreBackupScheduleRequest) => {
+    if (savingSchedule) return;
+    setSavingSchedule(true);
+    setScheduleError(null);
+    setScheduleSaved(false);
+    try {
+      setSchedule(await backupService.updateSchedule(request));
+      setScheduleSaved(true);
+    } catch (err) {
+      setScheduleError(errorMessage(err));
+    } finally {
+      setSavingSchedule(false);
+    }
+  };
 
   useEffect(() => {
     load();
@@ -127,9 +158,14 @@ export default function AdminBackupsScreen() {
           </View>
         </Surface>
         <ActionButton label="Crear copia manual" onPress={createManual} loading={creating} disabled={creating} />
-        <Text style={styles.retention}>Referencia de retención: 7 copias diarias y 4 semanales. No se eliminan automáticamente.</Text>
 
-        <SectionDivider index="01" label="Historial" />
+        <SectionDivider index="01" label="Programación" />
+        {schedule ? <BackupScheduleCard schedule={schedule} saving={savingSchedule} onSave={saveSchedule} /> : null}
+        {scheduleSaved && !scheduleError ? <Text style={styles.saved}>Programación guardada.</Text> : null}
+        {scheduleError ? <Text style={styles.scheduleError}>{scheduleError}</Text> : null}
+        {!schedule && !scheduleError && loading ? <AsyncStateView variant="loading" message="Cargando la programación" /> : null}
+
+        <SectionDivider index="02" label="Historial" />
         {loading ? (
           <AsyncStateView variant="loading" message="Consultando el estado de las copias" />
         ) : error ? (
@@ -192,7 +228,8 @@ const styles = StyleSheet.create({
   introText: { flex: 1 },
   introTitle: { fontFamily: fonts.bold, color: colors.ink, fontSize: 16 },
   introDescription: { fontFamily: fonts.regular, color: colors.inkSoft, fontSize: 13, marginTop: 3, lineHeight: 18 },
-  retention: { fontFamily: fonts.regular, color: colors.inkSoft, fontSize: 12, lineHeight: 17, marginTop: spacing.sm },
+  saved: { fontFamily: fonts.medium, color: colors.success, fontSize: 13, marginBottom: spacing.md },
+  scheduleError: { fontFamily: fonts.medium, color: colors.error, fontSize: 13, marginBottom: spacing.md },
   backupCard: { marginBottom: spacing.md },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.sm, marginBottom: spacing.xs },
   cardTitle: { flex: 1, fontFamily: fonts.bold, color: colors.ink, fontSize: 15 },

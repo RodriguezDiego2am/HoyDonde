@@ -10,7 +10,9 @@ namespace HoyDonde.API.Models
     [FirestoreData]
     public class FirestoreBackup
     {
-        public enum BackupKind { Manual, AutomaticPreRestore, Restore }
+        // Firestore persiste los enums como enteros: Scheduled se agrega al final para que los
+        // registros ya guardados (Manual=0, AutomaticPreRestore=1, Restore=2) se sigan leyendo igual.
+        public enum BackupKind { Manual, AutomaticPreRestore, Restore, Scheduled }
         public enum BackupOperation { Export, Import }
         public enum BackupState { Pending, Running, Succeeded, Failed }
 

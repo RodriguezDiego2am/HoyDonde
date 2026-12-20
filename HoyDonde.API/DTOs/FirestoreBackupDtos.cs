@@ -30,4 +30,29 @@ namespace HoyDonde.API.DTOs
     {
         public string Message { get; set; } = string.Empty;
     }
+
+    // Programación de copias automáticas. La hora y el día se expresan en la zona horaria de
+    // Argentina (TimeZone), que es la que ve el Administrador; NextRunAt/LastRunAt viajan en UTC.
+    public class FirestoreBackupScheduleResponseDto
+    {
+        public bool Enabled { get; set; }
+        public FirestoreBackupSchedule.ScheduleFrequency Frequency { get; set; }
+        public int HourLocal { get; set; }
+        public int? DayOfWeek { get; set; }
+        public int RetentionCount { get; set; }
+        public DateTime? NextRunAt { get; set; }
+        public DateTime? LastRunAt { get; set; }
+        public string TimeZone { get; set; } = string.Empty;
+    }
+
+    // Sin [Range]/[Required] a propósito (mismo criterio que DeleteFirestoreBackupRequestDto): el
+    // servicio valida y responde BACKUP_SCHEDULE_INVALID con un mensaje que dice qué está mal.
+    public class UpdateFirestoreBackupScheduleRequestDto
+    {
+        public bool Enabled { get; set; }
+        public FirestoreBackupSchedule.ScheduleFrequency Frequency { get; set; }
+        public int HourLocal { get; set; }
+        public int? DayOfWeek { get; set; }
+        public int RetentionCount { get; set; }
+    }
 }

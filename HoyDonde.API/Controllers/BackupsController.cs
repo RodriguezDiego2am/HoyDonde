@@ -14,17 +14,36 @@ namespace HoyDonde.API.Controllers
     public class BackupsController : ControllerBase
     {
         private readonly IFirestoreBackupService _service;
+        private readonly IFirestoreBackupScheduleService _scheduleService;
 
-        public BackupsController(IFirestoreBackupService service)
+        public BackupsController(IFirestoreBackupService service, IFirestoreBackupScheduleService scheduleService)
         {
             _service = service;
+            _scheduleService = scheduleService;
         }
 
         [HttpGet]
         public async Task<IActionResult> Listar()
         {
+            // Recupera una copia automática vencida si la API estuvo dormida (Cloud Run sin
+            // instancias activas). RunDueAsync nunca lanza, así que no puede romper el historial.
+            await _scheduleService.RunDueAsync(HttpContext.RequestAborted);
             var backups = await _service.ListAsync();
             return Ok(backups);
+        }
+
+        [HttpGet("schedule")]
+        public async Task<IActionResult> ObtenerProgramacion()
+        {
+            return Ok(await _scheduleService.GetAsync());
+        }
+
+        [HttpPut("schedule")]
+        public async Task<IActionResult> ActualizarProgramacion([FromBody] UpdateFirestoreBackupScheduleRequestDto request)
+        {
+            var actor = GetActorExternalSubjectId();
+            if (string.IsNullOrEmpty(actor)) return Unauthorized();
+            return Ok(await _scheduleService.UpdateAsync(actor, request));
         }
 
         [HttpPost]
