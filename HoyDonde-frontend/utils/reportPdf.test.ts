@@ -100,6 +100,15 @@ describe('generateAndShareReportPdf', () => {
     jest.clearAllMocks();
   });
 
+  it('reportes anchos: imprime la hoja A4 apaisada', async () => {
+    mockPrintToFileAsync.mockResolvedValue({ uri: 'file://reporte.pdf' });
+    mockIsAvailableAsync.mockResolvedValue(false);
+
+    await generateAndShareReportPdf('<html></html>', 'Título', 'horizontal');
+
+    expect(mockPrintToFileAsync).toHaveBeenCalledWith(expect.objectContaining({ width: 842, height: 595 }));
+  });
+
   it('genera el PDF y comparte cuando expo-sharing está disponible', async () => {
     mockPrintToFileAsync.mockResolvedValue({ uri: 'file://reporte.pdf' });
     mockIsAvailableAsync.mockResolvedValue(true);
@@ -107,7 +116,7 @@ describe('generateAndShareReportPdf', () => {
 
     const result = await generateAndShareReportPdf('<html></html>', 'Mi reporte');
 
-    expect(mockPrintToFileAsync).toHaveBeenCalledWith({ html: '<html></html>' });
+    expect(mockPrintToFileAsync).toHaveBeenCalledWith(expect.objectContaining({ html: '<html></html>', width: 595, height: 842 }));
     expect(mockShareAsync).toHaveBeenCalledWith('file://reporte.pdf', expect.objectContaining({ mimeType: 'application/pdf', dialogTitle: 'Mi reporte' }));
     expect(result).toEqual({ uri: 'file://reporte.pdf', shared: true });
   });

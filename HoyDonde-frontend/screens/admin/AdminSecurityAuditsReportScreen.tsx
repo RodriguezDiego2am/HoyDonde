@@ -226,7 +226,7 @@ export default function AdminSecurityAuditsReportScreen() {
           'Esta auditoría registra quién hizo cada operación de administración (roles, acciones, usuarios y altas de cuentas), del ciclo de vida de eventos, de asignación de Controles y de copias de seguridad. No registra movimientos de dinero.',
       });
 
-      const result = await generateAndShareReportPdf(html, 'Auditoría');
+      const result = await generateAndShareReportPdf(html, 'Auditoría', 'horizontal');
       if (!result.shared) {
         Alert.alert('PDF generado', `No se pudo abrir el selector para compartir en este dispositivo. El archivo quedó guardado en:\n${result.uri}`);
       }

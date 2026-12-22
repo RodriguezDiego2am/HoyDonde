@@ -103,7 +103,7 @@ describe('buildEventosSectionHtml', () => {
 
     const html = buildEventosSectionHtml([evento]);
 
-    expect(html).toContain('tipos de entrada');
+    expect(html).toContain('Detalle por tipo de entrada');
     expect(html).toContain('&lt;b&gt;VIP&lt;/b&gt;');
     expect(html).not.toContain('<b>VIP</b>');
   });
@@ -189,5 +189,17 @@ describe('buildSecurityAuditSectionHtml', () => {
     const html = buildSecurityAuditSectionHtml([]);
 
     expect(html).toContain('Ninguna auditoría coincide con los filtros aplicados.');
+  });
+});
+
+describe('reportes con muchos datos', () => {
+  it('usa anchos fijos con una columna por encabezado, para que nada se salga de la hoja', () => {
+    const eventos = Array.from({ length: 40 }, (_, i) => ({ ...buildEvento({ eventId: `e${i}` }), organizadorPersonaId: 'p' }));
+    for (const html of [buildEventosSectionHtml(eventos), buildEventosSectionHtml([buildEvento()])]) {
+      expect(html).toContain('<table class="fija denso filas">');
+      expect(html.match(/<col /g)).toHaveLength(html.match(/<th[ >]/g)!.length);
+      const anchos = [...html.matchAll(/<col style="width:(\d+)%"/g)].map((m) => Number(m[1]));
+      expect(anchos.reduce((a, b) => a + b, 0)).toBe(100);
+    }
   });
 });
