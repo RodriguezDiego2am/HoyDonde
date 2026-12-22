@@ -96,6 +96,7 @@ describe('AdminSecurityAuditsReportScreen', () => {
     mockApiRoutes();
     const { getByTestId, getByText, findByText } = render(<AdminSecurityAuditsReportScreen />);
 
+    fireEvent.press(getByText('Elegir fechas'));
     fireEvent.changeText(getByTestId('auditoria-fecha-desde-day'), '01062026');
     fireEvent.changeText(getByTestId('auditoria-fecha-hasta-day'), '01052026');
 
@@ -106,24 +107,54 @@ describe('AdminSecurityAuditsReportScreen', () => {
     expect(await findByText('"Desde" no puede ser posterior a "Hasta".')).toBeTruthy();
   });
 
-  it('filtra por operación, objetivo e id de objetivo con match exacto', async () => {
-    mockApiRoutes();
-    const { getByText, findByText, getByPlaceholderText } = render(<AdminSecurityAuditsReportScreen />);
+  it('filtra por módulo: muestra y exporta solo las operaciones del módulo elegido', async () => {
+    mockApiRoutes({
+      report: {
+        ...REPORT,
+        auditorias: [
+          ...REPORT.auditorias,
+          { ...REPORT.auditorias[0], operacion: 'EVENTO_CREAR', targetTipo: 'Evento', targetId: 'evento-1', detalle: 'nombre=Recital' },
+        ],
+      },
+    });
+    mockPrintToFileAsync.mockResolvedValue({ uri: 'file://auditoria.pdf' });
+    mockIsAvailableAsync.mockResolvedValue(true);
+    const { getByText, findByText, queryByText } = render(<AdminSecurityAuditsReportScreen />);
 
-    fireEvent.press(getByText('Rol asignado a usuario'));
-    fireEvent.press(getByText('Usuario ↔ Rol'));
-    fireEvent.changeText(getByPlaceholderText('Ej: ORGANIZADOR/EVENTO_CREAR'), 'usuario-2/ORGANIZADOR');
-
+    fireEvent.press(getByText('Eventos'));
     await act(async () => {
       fireEvent.press(getByText('Aplicar filtros'));
     });
 
     expect(await findByText('Auditorías (1)')).toBeTruthy();
-    const getSpy = apiClient.get as jest.Mock;
-    const call = getSpy.mock.calls.find((c) => c[0] === '/reports/admin/security-audits');
-    expect(call![1].params.operacion).toBe('USUARIO_ASIGNAR_ROL');
-    expect(call![1].params.targetTipo).toBe('UsuarioRol');
-    expect(call![1].params.targetId).toBe('usuario-2/ORGANIZADOR');
+    expect(getByText('EVENTO_CREAR')).toBeTruthy();
+    expect(queryByText('ROL_ASIGNAR_ACCION')).toBeNull();
+
+    await act(async () => {
+      fireEvent.press(getByText('Generar y compartir PDF'));
+    });
+    const html = mockPrintToFileAsync.mock.calls[0][0].html as string;
+    expect(html).toContain('EVENTO_CREAR');
+    expect(html).not.toContain('ROL_ASIGNAR_ACCION');
+  });
+
+  it.each([
+    ['Hoy', 0],
+    ['7 días', 6],
+  ])('el período "%s" manda días locales completos, con hasta exclusivo', async (label, diasAtras) => {
+    mockApiRoutes();
+    const { getByText, findByText } = render(<AdminSecurityAuditsReportScreen />);
+    const hoy = new Date();
+
+    fireEvent.press(getByText(label));
+    await act(async () => {
+      fireEvent.press(getByText('Aplicar filtros'));
+    });
+
+    expect(await findByText('Auditorías (1)')).toBeTruthy();
+    const call = (apiClient.get as jest.Mock).mock.calls.find((c) => c[0] === '/reports/admin/security-audits');
+    expect(call![1].params.fechaDesde).toBe(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() - diasAtras).toISOString());
+    expect(call![1].params.fechaHasta).toBe(new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate() + 1).toISOString());
   });
 
   it('elegir un actor manda su usuarioId como filtro y lo muestra por email en la UI', async () => {
@@ -196,12 +227,10 @@ describe('AdminSecurityAuditsReportScreen', () => {
     expect(html).not.toContain('firebase-uid');
   });
 
-  it('filtra por operaciones de eventos y copias, por texto en el detalle y por el actor Sistema', async () => {
+  it('filtra por texto en el detalle y por el actor Sistema', async () => {
     mockApiRoutes({ usuarios: [usuario()] });
     const { getByText, findByText, getByLabelText, getByPlaceholderText } = render(<AdminSecurityAuditsReportScreen />);
 
-    fireEvent.press(getByText('Copia completada'));
-    fireEvent.press(getByText('Copia de seguridad'));
     fireEvent.changeText(getByPlaceholderText('Ej: nombre de un evento o de un rol'), '  recital ');
     fireEvent.press(getByLabelText('Elegir actor'));
     fireEvent.press(await findByText('Sistema (automático)'));
@@ -212,8 +241,6 @@ describe('AdminSecurityAuditsReportScreen', () => {
 
     expect(await findByText('Auditorías (1)')).toBeTruthy();
     const call = (apiClient.get as jest.Mock).mock.calls.find((c) => c[0] === '/reports/admin/security-audits');
-    expect(call![1].params.operacion).toBe('BACKUP_CREATE_SUCCEEDED');
-    expect(call![1].params.targetTipo).toBe('FirestoreBackup');
     expect(call![1].params.texto).toBe('recital');
     expect(call![1].params.actorUsuarioId).toBe('SISTEMA');
   });
@@ -236,15 +263,14 @@ describe('AdminSecurityAuditsReportScreen', () => {
         ],
       },
     });
-    const { getByText, getAllByText, findByText } = render(<AdminSecurityAuditsReportScreen />);
+    const { getByText, findByText } = render(<AdminSecurityAuditsReportScreen />);
 
     await act(async () => {
       fireEvent.press(getByText('Aplicar filtros'));
     });
 
-    // "Copia solicitada" también es un chip del filtro: la tarjeta suma su código debajo.
     expect(await findByText('BACKUP_CREATE_ATTEMPT')).toBeTruthy();
-    expect(getAllByText('Copia solicitada')).toHaveLength(2);
+    expect(getByText('Copia solicitada')).toBeTruthy();
     expect(getByText('Actor: Sistema (automático)')).toBeTruthy();
     expect(getByText('Objetivo: Copia de seguridad · backup-1')).toBeTruthy();
   });

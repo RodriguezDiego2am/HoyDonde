@@ -7,37 +7,44 @@ import { AsyncStateView } from '@/components/ui/AsyncStateView';
 import { EditorialHeader } from '@/components/ui/EditorialHeader';
 import { SectionDivider } from '@/components/ui/SectionDivider';
 import { Surface } from '@/components/ui/Surface';
-import { ChipSelectRow } from '@/components/reports/ChipSelectRow';
+import { ChipOption, ChipSelectRow } from '@/components/reports/ChipSelectRow';
 import FormInput from '@/components/FormInput';
 import { SegmentedDateField } from '@/components/forms/SegmentedDateField';
 import { ACCIONES } from '@/constants/acciones';
 import {
   AUDIT_SYSTEM_ACTOR,
+  AuditoriaModulo,
   labelActorAuditoria,
+  labelModuloAuditoria,
   labelOperacionAuditoria,
   labelTargetTipoAuditoria,
-  REPORT_GRUPOS_OPERACIONES_AUDITORIA,
-  REPORT_TARGET_TIPOS,
+  perteneceAModuloAuditoria,
+  REPORT_MODULOS_AUDITORIA,
 } from '@/constants/reportFilterOptions';
 import { borderWidth, colors, fonts, radii, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import { ApiError } from '@/services/APIService';
 import { securityAdminService, UsuarioResumenResponse } from '@/services/securityAdminService';
-import { SecurityAuditReporteResponse, SecurityAuditTargetTipo, reportService } from '@/services/reportService';
+import { SecurityAuditReporteResponse, reportService } from '@/services/reportService';
 import { isValidLocalDateRange, nextLocalDayExclusive, parseLocalDate, startOfLocalDay, toUtcIso } from '@/utils/datetime';
 import { formatFechaHora } from '@/utils/format';
 import { generateAndShareReportPdf, wrapReportDocument } from '@/utils/reportPdf';
 import { buildSecurityAuditSectionHtml } from '@/utils/reportPdfBuilders';
 
+/** Sin período elegido se usan los últimos 30 días (default del backend). */
+type Periodo = 'hoy' | '7dias' | 'fechas';
+
+const PERIODOS: ChipOption<Periodo>[] = [
+  { value: '7dias', label: '7 días' },
+  { value: 'hoy', label: 'Hoy' },
+  { value: 'fechas', label: 'Elegir fechas' },
+];
+
 interface AppliedFilters {
   fechaDesde?: string;
   fechaHasta?: string;
-  fechaDesdeDisplay?: string;
-  fechaHastaDisplay?: string;
-  operacion?: string;
+  modulo?: AuditoriaModulo;
   actor?: UsuarioResumenResponse;
-  targetTipo?: SecurityAuditTargetTipo;
-  targetId?: string;
   texto?: string;
 }
 
@@ -69,12 +76,11 @@ export default function AdminSecurityAuditsReportScreen() {
   const { hasAccion } = useAuth();
   const puedeListarUsuarios = hasAccion(ACCIONES.USUARIO_VER_PERMISOS_EFECTIVOS);
 
+  const [periodoDraft, setPeriodoDraft] = useState<Periodo | undefined>(undefined);
   const [fechaDesdeDraft, setFechaDesdeDraft] = useState('');
   const [fechaHastaDraft, setFechaHastaDraft] = useState('');
-  const [operacionDraft, setOperacionDraft] = useState<string | undefined>(undefined);
+  const [moduloDraft, setModuloDraft] = useState<AuditoriaModulo | undefined>(undefined);
   const [selectedActor, setSelectedActor] = useState<UsuarioResumenResponse | undefined>(undefined);
-  const [targetTipoDraft, setTargetTipoDraft] = useState<SecurityAuditTargetTipo | undefined>(undefined);
-  const [targetIdDraft, setTargetIdDraft] = useState('');
   const [textoDraft, setTextoDraft] = useState('');
   const [filterError, setFilterError] = useState<string | null>(null);
 
@@ -115,10 +121,7 @@ export default function AdminSecurityAuditsReportScreen() {
       const data = await reportService.getSecurityAuditsReport({
         fechaDesde: filters.fechaDesde,
         fechaHasta: filters.fechaHasta,
-        operacion: filters.operacion,
         actorUsuarioId: filters.actor?.usuarioId,
-        targetTipo: filters.targetTipo,
-        targetId: filters.targetId || undefined,
         texto: filters.texto || undefined,
       });
       setReport(data);
@@ -130,12 +133,17 @@ export default function AdminSecurityAuditsReportScreen() {
   }, []);
 
   const handleApply = () => {
-    const desdeTexto = fechaDesdeDraft.trim();
-    const hastaTexto = fechaHastaDraft.trim();
-    const desdeProvista = /\d/.test(desdeTexto);
-    const hastaProvista = /\d/.test(hastaTexto);
-    const desdeDate = desdeProvista ? parseLocalDate(desdeTexto) : null;
-    const hastaDate = hastaProvista ? parseLocalDate(hastaTexto) : null;
+    let desdeDate: Date | null = null;
+    let hastaDate: Date | null = null;
+    const usaFechas = periodoDraft === 'fechas';
+    const desdeProvista = usaFechas && /\d/.test(fechaDesdeDraft);
+    const hastaProvista = usaFechas && /\d/.test(fechaHastaDraft);
+    if (desdeProvista) desdeDate = parseLocalDate(fechaDesdeDraft.trim());
+    if (hastaProvista) hastaDate = parseLocalDate(fechaHastaDraft.trim());
+    if (periodoDraft === 'hoy' || periodoDraft === '7dias') {
+      hastaDate = new Date();
+      desdeDate = new Date(hastaDate.getFullYear(), hastaDate.getMonth(), hastaDate.getDate() - (periodoDraft === 'hoy' ? 0 : 6));
+    }
 
     if (desdeProvista && !desdeDate) {
       setFilterError('Ingresá una fecha "Desde" válida (DD/MM/AAAA).');
@@ -154,12 +162,8 @@ export default function AdminSecurityAuditsReportScreen() {
     const filters: AppliedFilters = {
       fechaDesde: desdeDate ? toUtcIso(startOfLocalDay(desdeDate)) : undefined,
       fechaHasta: hastaDate ? toUtcIso(nextLocalDayExclusive(hastaDate)) : undefined,
-      fechaDesdeDisplay: desdeDate ? desdeTexto : undefined,
-      fechaHastaDisplay: hastaDate ? hastaTexto : undefined,
-      operacion: operacionDraft,
+      modulo: moduloDraft,
       actor: selectedActor,
-      targetTipo: targetTipoDraft,
-      targetId: targetIdDraft.trim(),
       texto: textoDraft.trim(),
     };
     setApplied(filters);
@@ -167,12 +171,11 @@ export default function AdminSecurityAuditsReportScreen() {
   };
 
   const handleClear = () => {
+    setPeriodoDraft(undefined);
     setFechaDesdeDraft('');
     setFechaHastaDraft('');
-    setOperacionDraft(undefined);
+    setModuloDraft(undefined);
     setSelectedActor(undefined);
-    setTargetTipoDraft(undefined);
-    setTargetIdDraft('');
     setTextoDraft('');
     setFilterError(null);
     setApplied(null);
@@ -184,6 +187,12 @@ export default function AdminSecurityAuditsReportScreen() {
     if (applied) runReport(applied);
   };
 
+  // El módulo agrupa varias operaciones, así que se filtra acá sobre lo que ya devolvió la API.
+  const auditorias = useMemo(
+    () => (report?.auditorias ?? []).filter((item) => perteneceAModuloAuditoria(item.operacion, applied?.modulo)),
+    [report, applied]
+  );
+
   const periodoEfectivoLabel = useMemo(() => {
     if (!report) return null;
     return `${formatFechaHora(report.fechaDesde)} – ${formatFechaHora(report.fechaHasta)}`;
@@ -192,10 +201,8 @@ export default function AdminSecurityAuditsReportScreen() {
   const filtrosActivosLabel = useMemo(() => {
     if (!applied) return null;
     const partes: string[] = [];
-    if (applied.operacion) partes.push(labelOperacionAuditoria(applied.operacion));
+    if (applied.modulo) partes.push(labelModuloAuditoria(applied.modulo));
     if (applied.actor) partes.push(applied.actor.email);
-    if (applied.targetTipo) partes.push(labelTargetTipoAuditoria(applied.targetTipo));
-    if (applied.targetId) partes.push(`id: ${applied.targetId}`);
     if (applied.texto) partes.push(`"${applied.texto}"`);
     return partes.length ? partes.join(' · ') : 'Sin filtros adicionales';
   }, [applied]);
@@ -205,10 +212,8 @@ export default function AdminSecurityAuditsReportScreen() {
     setExporting(true);
     try {
       const filtros = [{ label: 'Período efectivo', value: periodoEfectivoLabel ?? '' }];
-      if (applied.operacion) filtros.push({ label: 'Operación', value: labelOperacionAuditoria(applied.operacion) });
+      if (applied.modulo) filtros.push({ label: 'Qué', value: labelModuloAuditoria(applied.modulo) });
       if (applied.actor) filtros.push({ label: 'Actor', value: applied.actor.email });
-      if (applied.targetTipo) filtros.push({ label: 'Objetivo', value: labelTargetTipoAuditoria(applied.targetTipo) });
-      if (applied.targetId) filtros.push({ label: 'Id de objetivo', value: applied.targetId });
       if (applied.texto) filtros.push({ label: 'Texto en el detalle', value: applied.texto });
 
       const html = wrapReportDocument({
@@ -216,7 +221,7 @@ export default function AdminSecurityAuditsReportScreen() {
         title: 'Auditoría',
         periodoLabel: `Período: ${periodoEfectivoLabel}`,
         filtros,
-        bodyHtml: buildSecurityAuditSectionHtml(report.auditorias),
+        bodyHtml: buildSecurityAuditSectionHtml(auditorias),
         disclaimer:
           'Esta auditoría registra quién hizo cada operación de administración (roles, acciones, usuarios y altas de cuentas), del ciclo de vida de eventos, de asignación de Controles y de copias de seguridad. No registra movimientos de dinero.',
       });
@@ -239,41 +244,30 @@ export default function AdminSecurityAuditsReportScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <SectionDivider index="01" label="Filtros" />
         <Surface style={styles.card}>
-          <Text style={styles.fieldHint}>Sin fechas, se muestran los últimos 30 días.</Text>
-          <View style={styles.dateRow}>
-            <View style={styles.dateField}>
-              <SegmentedDateField label="Desde" value={fechaDesdeDraft} onChange={setFechaDesdeDraft} testIDPrefix="auditoria-fecha-desde" />
+          <Text style={styles.fieldLabel}>Período</Text>
+          <ChipSelectRow options={PERIODOS} selected={periodoDraft} onSelect={setPeriodoDraft} allLabel="30 días" />
+          {periodoDraft === 'fechas' ? (
+            <View style={[styles.dateRow, styles.fieldLabelSpaced]}>
+              <View style={styles.dateField}>
+                <SegmentedDateField label="Desde" value={fechaDesdeDraft} onChange={setFechaDesdeDraft} testIDPrefix="auditoria-fecha-desde" />
+              </View>
+              <View style={styles.dateField}>
+                <SegmentedDateField label="Hasta" value={fechaHastaDraft} onChange={setFechaHastaDraft} testIDPrefix="auditoria-fecha-hasta" />
+              </View>
             </View>
-            <View style={styles.dateField}>
-              <SegmentedDateField label="Hasta" value={fechaHastaDraft} onChange={setFechaHastaDraft} testIDPrefix="auditoria-fecha-hasta" />
-            </View>
-          </View>
+          ) : null}
           {filterError ? (
             <Text style={styles.errorText} accessibilityRole="alert" accessibilityLiveRegion="polite">
               {filterError}
             </Text>
           ) : null}
 
-          <Text style={styles.fieldLabel}>Operación</Text>
-          <ChipSelectRow options={[]} selected={operacionDraft} onSelect={setOperacionDraft} allLabel="Todas" />
-          {REPORT_GRUPOS_OPERACIONES_AUDITORIA.map((grupo) => (
-            <View key={grupo.titulo} style={styles.operacionGrupo}>
-              <Text style={styles.operacionGrupoTitulo}>{grupo.titulo}</Text>
-              <ChipSelectRow options={grupo.opciones} selected={operacionDraft} onSelect={setOperacionDraft} showAll={false} />
-            </View>
-          ))}
-
-          <Text style={[styles.fieldLabel, styles.fieldLabelSpaced]}>Objetivo</Text>
-          <ChipSelectRow options={REPORT_TARGET_TIPOS} selected={targetTipoDraft} onSelect={setTargetTipoDraft} />
-
-          <View style={styles.fieldLabelSpaced}>
-            <FormInput label="Id de objetivo (opcional)" value={targetIdDraft} onChangeText={setTargetIdDraft} placeholder="Ej: ORGANIZADOR/EVENTO_CREAR" />
-          </View>
-          <FormInput label="Buscar en el detalle (opcional)" value={textoDraft} onChangeText={setTextoDraft} placeholder="Ej: nombre de un evento o de un rol" />
+          <Text style={[styles.fieldLabel, styles.fieldLabelSpaced]}>Qué</Text>
+          <ChipSelectRow options={REPORT_MODULOS_AUDITORIA} selected={moduloDraft} onSelect={setModuloDraft} allLabel="Todo" />
 
           {puedeListarUsuarios ? (
             <>
-              <Text style={styles.fieldLabel}>Actor (opcional)</Text>
+              <Text style={[styles.fieldLabel, styles.fieldLabelSpaced]}>Quién</Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Elegir actor"
@@ -282,7 +276,7 @@ export default function AdminSecurityAuditsReportScreen() {
               >
                 <MaterialIcons name="person" size={18} color={colors.ink} />
                 <Text style={styles.pickerText} numberOfLines={1}>
-                  {selectedActor ? selectedActor.email : 'Cualquier actor'}
+                  {selectedActor ? selectedActor.email : 'Cualquiera'}
                 </Text>
                 {selectedActor ? (
                   <Pressable accessibilityRole="button" accessibilityLabel="Quitar actor seleccionado" hitSlop={10} onPress={() => setSelectedActor(undefined)}>
@@ -294,6 +288,10 @@ export default function AdminSecurityAuditsReportScreen() {
               </Pressable>
             </>
           ) : null}
+
+          <View style={styles.fieldLabelSpaced}>
+            <FormInput label="Buscar en el detalle" value={textoDraft} onChangeText={setTextoDraft} placeholder="Ej: nombre de un evento o de un rol" />
+          </View>
 
           <View style={styles.footerButtons}>
             <View style={styles.footerButton}>
@@ -322,12 +320,12 @@ export default function AdminSecurityAuditsReportScreen() {
           <AsyncStateView variant="empty" icon="fact-check" message="Aplicá filtros para generar la auditoría." hint="Sin fechas, se muestran los últimos 30 días." />
         ) : (
           <>
-            <SectionDivider index="02" label={`Auditorías (${report.auditorias.length})`} />
+            <SectionDivider index="02" label={`Auditorías (${auditorias.length})`} />
             <Text style={styles.periodoEfectivo}>Período efectivo: {periodoEfectivoLabel}</Text>
-            {report.auditorias.length === 0 ? (
+            {auditorias.length === 0 ? (
               <AsyncStateView variant="empty" icon="fact-check" message="Ninguna auditoría coincide con los filtros aplicados." />
             ) : (
-              report.auditorias.map((item, index) => (
+              auditorias.map((item, index) => (
                 <Surface key={`${item.timestamp}-${index}`} style={styles.auditCard}>
                   <View style={styles.auditHeader}>
                     <Text style={styles.auditOperacion}>{labelOperacionAuditoria(item.operacion)}</Text>
@@ -411,15 +409,12 @@ export default function AdminSecurityAuditsReportScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: colors.paper },
-  operacionGrupo: { marginTop: spacing.sm },
-  operacionGrupoTitulo: { fontFamily: fonts.medium, color: colors.inkSoft, fontSize: 12, marginBottom: spacing.xs },
   auditCodigo: { fontFamily: fonts.regular, color: colors.inkSoft, fontSize: 11, marginBottom: 2 },
   scroll: { padding: spacing.lg, paddingBottom: spacing.xxl },
   card: { marginBottom: spacing.md },
-  fieldHint: { fontFamily: fonts.regular, fontSize: 12, color: colors.inkSoft, marginBottom: spacing.sm },
   dateRow: { flexDirection: 'row', gap: spacing.md },
   dateField: { flex: 1 },
-  errorText: { fontFamily: fonts.medium, color: colors.error, fontSize: 13, marginTop: -spacing.sm, marginBottom: spacing.sm },
+  errorText: { fontFamily: fonts.medium, color: colors.error, fontSize: 13, marginTop: spacing.sm },
   fieldLabel: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: spacing.xs, color: colors.inkSoft },
   fieldLabelSpaced: { marginTop: spacing.md },
   picker: {
@@ -434,7 +429,7 @@ const styles = StyleSheet.create({
   },
   pickerPressed: { backgroundColor: colors.sand },
   pickerText: { flex: 1, fontFamily: fonts.medium, fontSize: 14, color: colors.ink },
-  footerButtons: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg },
+  footerButtons: { flexDirection: 'row', gap: spacing.sm, marginTop: spacing.sm },
   footerButton: { flex: 1 },
   appliedBanner: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, marginBottom: spacing.md },
   appliedText: { flex: 1, fontFamily: fonts.medium, fontSize: 12, color: colors.inkSoft },

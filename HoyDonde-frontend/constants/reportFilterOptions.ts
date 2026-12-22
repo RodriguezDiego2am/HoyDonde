@@ -18,7 +18,10 @@ export const REPORT_ESTADOS: ChipOption<ReporteEventoEstado>[] = [
   { value: 'Finalizado', label: 'Finalizado' },
 ];
 
+export type AuditoriaModulo = 'roles' | 'usuarios' | 'eventos' | 'copias';
+
 export interface GrupoOperacionesAuditoria {
+  modulo: AuditoriaModulo;
   titulo: string;
   opciones: ChipOption<string>[];
 }
@@ -31,6 +34,7 @@ export interface GrupoOperacionesAuditoria {
  */
 export const REPORT_GRUPOS_OPERACIONES_AUDITORIA: GrupoOperacionesAuditoria[] = [
   {
+    modulo: 'roles',
     titulo: 'Roles',
     opciones: [
       { value: 'ROL_CREAR', label: 'Rol creado' },
@@ -43,6 +47,7 @@ export const REPORT_GRUPOS_OPERACIONES_AUDITORIA: GrupoOperacionesAuditoria[] = 
     ],
   },
   {
+    modulo: 'usuarios',
     titulo: 'Usuarios',
     opciones: [
       { value: 'USUARIO_ALTA', label: 'Cuenta creada' },
@@ -54,6 +59,7 @@ export const REPORT_GRUPOS_OPERACIONES_AUDITORIA: GrupoOperacionesAuditoria[] = 
     ],
   },
   {
+    modulo: 'eventos',
     titulo: 'Eventos',
     opciones: [
       { value: 'EVENTO_CREAR', label: 'Evento creado' },
@@ -64,6 +70,7 @@ export const REPORT_GRUPOS_OPERACIONES_AUDITORIA: GrupoOperacionesAuditoria[] = 
     ],
   },
   {
+    modulo: 'copias',
     titulo: 'Copias de seguridad',
     opciones: [
       { value: 'BACKUP_CREATE_ATTEMPT', label: 'Copia solicitada' },
@@ -79,6 +86,24 @@ export const REPORT_GRUPOS_OPERACIONES_AUDITORIA: GrupoOperacionesAuditoria[] = 
     ],
   },
 ];
+
+/** Filtro "Qué" de la auditoría: un chip por módulo en vez de uno por operación, para que entre en un celular. */
+export const REPORT_MODULOS_AUDITORIA: ChipOption<AuditoriaModulo>[] = [
+  { value: 'roles', label: 'Roles' },
+  { value: 'usuarios', label: 'Usuarios' },
+  { value: 'eventos', label: 'Eventos' },
+  { value: 'copias', label: 'Copias' },
+];
+
+export function labelModuloAuditoria(modulo: AuditoriaModulo): string {
+  return REPORT_GRUPOS_OPERACIONES_AUDITORIA.find((g) => g.modulo === modulo)?.titulo ?? modulo;
+}
+
+/** true si la operación es del módulo elegido (o si no se eligió ninguno). */
+export function perteneceAModuloAuditoria(operacion: string, modulo: AuditoriaModulo | undefined): boolean {
+  if (!modulo) return true;
+  return REPORT_GRUPOS_OPERACIONES_AUDITORIA.some((g) => g.modulo === modulo && g.opciones.some((o) => o.value === operacion));
+}
 
 /** Lista plana de todas las operaciones (mismo orden que los grupos). */
 export const REPORT_OPERACIONES_AUDITORIA: ChipOption<string>[] = REPORT_GRUPOS_OPERACIONES_AUDITORIA.flatMap((g) => g.opciones);
