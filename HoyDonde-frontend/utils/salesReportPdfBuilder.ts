@@ -82,7 +82,7 @@ function buildPorCategoriaHtml(porCategoria: VentasReporteResponse['porCategoria
 }
 
 function displayPurchaseStatus(status: string): string {
-  return ({ LegacySimulated: 'Compra simulada histórica', Confirmed: 'Pago real confirmado', PendingPayment: 'Pendiente de pago', VerificationException: 'Verificación pendiente', PaymentNotApproved: 'Pago no aprobado', Expired: 'Reserva vencida', RefundRequired: 'Devolución requerida', RefundInProgress: 'Devolución en proceso', RefundPending: 'Devolución pendiente', RefundFailed: 'Devolución fallida', RefundCompleted: 'Devolución completada' } as Record<string, string>)[status] ?? status;
+  return ({ LegacySimulated: 'Compra simulada', Confirmed: 'Pago real confirmado', PendingPayment: 'Pendiente de pago', VerificationException: 'Verificación pendiente', PaymentNotApproved: 'Pago no aprobado', Expired: 'Reserva vencida', RefundRequired: 'Devolución requerida', RefundInProgress: 'Devolución en proceso', RefundPending: 'Devolución pendiente', RefundFailed: 'Devolución fallida', RefundCompleted: 'Devolución completada' } as Record<string, string>)[status] ?? status;
 }
 function buildPorEstadoCompraHtml(rows: NonNullable<VentasReporteResponse['porEstadoCompra']>): string {
   if (rows.length === 0) return '';

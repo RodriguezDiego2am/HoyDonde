@@ -9,10 +9,13 @@ import { ActionButton } from '@/components/ui/ActionButton';
 import { SectionDivider } from '@/components/ui/SectionDivider';
 import { StatusStamp, eventEstadoTone } from '@/components/ui/StatusStamp';
 import { Surface } from '@/components/ui/Surface';
+import { PurchaseReceiptPanel } from '@/components/purchase/PurchaseReceiptPanel';
+import { mercadoPagoHabilitado } from '@/config/paymentsEnv';
 import { borderWidth, colors, fonts, posterShadow, radii, spacing } from '@/constants/theme';
 import { useAuth } from '@/context/AuthContext';
 import {
   ApiError,
+  CompraResponse,
   EventResponse,
   TicketTypeResponse,
   eventService,
@@ -62,6 +65,7 @@ export default function EventDetailScreen() {
   const [reviewing, setReviewing] = useState(false);
   const [buying, setBuying] = useState(false);
   const [purchaseError, setPurchaseError] = useState<string | null>(null);
+  const [purchasedCompra, setPurchasedCompra] = useState<CompraResponse | null>(null);
   // A retry after an ambiguous network result must reuse the same server-side purchase.
   // Changing ticket type or quantity deliberately starts a new user intent and clears this key.
   const purchaseAttemptKeyRef = useRef<string | null>(null);
@@ -94,7 +98,13 @@ export default function EventDetailScreen() {
   const maxCantidad = selectedTicketType ? Math.min(MAX_POR_COMPRA, selectedTicketType.cantidadDisponible) : 1;
   const esGratis = selectedTicketType?.precio === 0;
   const obtenerLabel = esGratis ? 'Obtener entrada' : 'Comprar entradas';
-  const confirmarLabel = esGratis ? 'Continuar' : 'Continuar al pago';
+  const usaMercadoPago = mercadoPagoHabilitado();
+  const confirmarLabel = esGratis ? 'Continuar' : usaMercadoPago ? 'Continuar al pago' : 'Confirmar compra';
+  const avisoPago = esGratis
+    ? 'Entrada gratuita: no requiere pago.'
+    : usaMercadoPago
+      ? 'Serás redirigido a Mercado Pago para completar el pago.'
+      : 'Compra simulada: no se realizará ningún cobro.';
 
   const selectTicketType = (ticketTypeId: string) => {
     purchaseAttemptKeyRef.current = null;
@@ -129,6 +139,12 @@ export default function EventDetailScreen() {
         await ticketService.buy(request);
         setReviewing(false);
         router.replace('/(tabs)/tickets');
+        return;
+      }
+
+      if (!usaMercadoPago) {
+        setPurchasedCompra(await ticketService.buy(request));
+        setReviewing(false);
         return;
       }
 
@@ -237,7 +253,19 @@ export default function EventDetailScreen() {
           </View>
 
           <SectionDivider index="02" label="Comprar" style={styles.sectionMargin} />
-          {initializing ? (
+          {purchasedCompra !== null ? (
+            <View style={styles.purchaseSuccessWrap}>
+              <View style={styles.purchaseSuccessBanner}>
+                <MaterialIcons name="check-circle" size={28} color={colors.success} />
+                <Text style={styles.purchaseSuccessTitle}>
+                  {purchasedCompra.cantidadEntradas === 1
+                    ? 'Entrada comprada'
+                    : `${purchasedCompra.cantidadEntradas} entradas compradas`}
+                </Text>
+              </View>
+              <PurchaseReceiptPanel compra={purchasedCompra} onGoToTickets={() => router.replace('/(tabs)/tickets')} />
+            </View>
+          ) : initializing ? (
             <View style={styles.center}>
               <ActivityIndicator color={colors.tomato} />
             </View>
@@ -316,9 +344,7 @@ export default function EventDetailScreen() {
               </View>
 
               <Text style={styles.demoNotice}>
-                {esGratis
-                  ? 'Entrada gratuita: no requiere pago.'
-                  : 'Serás redirigido a Mercado Pago para completar el pago.'}
+                {avisoPago}
               </Text>
 
               {purchaseError ? <Text style={styles.errorText}>{purchaseError}</Text> : null}
@@ -334,9 +360,7 @@ export default function EventDetailScreen() {
                     {cantidad} × {selectedTicketType.nombre} — {formatPrecio(selectedTicketType.precio * cantidad)}
                   </Text>
                   <Text style={styles.demoNotice}>
-                    {esGratis
-                      ? 'Entrada gratuita: no requiere pago.'
-                      : 'Serás redirigido a Mercado Pago para completar el pago.'}
+                    {avisoPago}
                   </Text>
                   <View style={styles.confirmActions}>
                     <View style={styles.confirmActionButton}>

@@ -82,7 +82,7 @@ describe('buildVentasBodyHtml', () => {
 
     expect(html).toContain('Estados de compra');
     expect(html).toContain('Pendiente de pago');
-    expect(html).toContain('Compra simulada histórica');
+    expect(html).toContain('Compra simulada');
   });
 
   it('sin desglose por tipo de entrada, no agrega esa sección', () => {

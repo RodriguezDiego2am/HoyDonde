@@ -5,6 +5,9 @@ jest.mock('../../config/apiEnv', () => ({ resolveApiUrl: () => 'http://localhost
 jest.mock('../../config/firebase', () => ({ auth: { currentUser: null } }));
 jest.mock('firebase/auth', () => ({ signOut: jest.fn().mockResolvedValue(undefined) }));
 
+let mockMercadoPago = true;
+jest.mock('@/config/paymentsEnv', () => ({ mercadoPagoHabilitado: () => mockMercadoPago }));
+
 const mockGenerateAndShareReceipt = jest.fn();
 const mockOpenUrl = jest.fn().mockResolvedValue(true);
 jest.mock('expo-linking', () => ({ openURL: (...args: unknown[]) => mockOpenUrl(...args) }));
@@ -78,6 +81,7 @@ describe('EventDetailScreen', () => {
     mockReplace.mockClear();
     mockOpenUrl.mockClear();
     mockGenerateAndShareReceipt.mockReset();
+    mockMercadoPago = true;
     mockParams = { id: 'evento-1' };
     mockAuthValue = { user: null, initializing: false, hasAccion: () => false };
   });
@@ -146,6 +150,37 @@ describe('EventDetailScreen', () => {
     await waitFor(() => expect(mockOpenUrl).toHaveBeenCalledWith('https://checkout.example/purchase-1'));
     expect(mockReplace).toHaveBeenCalledWith('/purchases/purchase-1');
     expect(queryByText('Descargar comprobante PDF')).toBeNull();
+  });
+
+  it('con Mercado Pago apagado simula la compra paga y muestra el comprobante, sin abrir ningún checkout', async () => {
+    mockMercadoPago = false;
+    mockAuthValue = { user: { uid: 'cliente-1' }, initializing: false, hasAccion: () => true };
+    jest.spyOn(apiClient, 'get').mockResolvedValue({ data: evento() } as any);
+    const ticket = {
+      id: 'ticket-1', compraId: 'compra-1', eventoId: 'evento-1', ticketTypeId: 'tipo-general', clientePersonaId: 'persona-1',
+      fechaCompra: '2026-11-01T12:00:00Z', estado: 'Emitido', eventoNombre: 'Festival de Verano', ticketTypeNombre: 'General',
+      precioPagado: 5000, fechaInicio: '2026-12-01T22:00:00Z', fechaFin: '2026-12-02T04:00:00Z', utilizable: true, motivoNoUtilizable: null,
+    };
+    const postSpy = jest.spyOn(apiClient, 'post').mockResolvedValue({
+      data: {
+        id: 'compra-1', eventoId: 'evento-1', eventoNombre: 'Festival de Verano', ubicacion: 'Parque Central',
+        fechaInicio: ticket.fechaInicio, fechaFin: ticket.fechaFin, fechaCompra: ticket.fechaCompra,
+        cantidadEntradas: 1, importeTotal: 5000, pagoSimulado: true, tickets: [ticket],
+      },
+    } as any);
+    const { findByText, getByText, getAllByText, queryByText } = render(<EventDetailScreen />);
+
+    await findByText('Festival de Verano');
+    expect(queryByText(/Mercado Pago/)).toBeNull();
+    fireEvent.press(getByText('Comprar entradas'));
+    expect(getAllByText('Compra simulada: no se realizará ningún cobro.')).toHaveLength(2);
+    fireEvent.press(getByText('Confirmar compra'));
+
+    expect(await findByText('Entrada comprada')).toBeTruthy();
+    expect(getByText('Descargar comprobante PDF')).toBeTruthy();
+    expect(postSpy).toHaveBeenCalledTimes(1);
+    expect(postSpy).toHaveBeenCalledWith('/tickets/buy', { eventoId: 'evento-1', ticketTypeId: 'tipo-general', cantidad: 1 });
+    expect(mockOpenUrl).not.toHaveBeenCalled();
   });
 
   it('evita el doble inicio mientras Checkout Pro se está preparando', async () => {

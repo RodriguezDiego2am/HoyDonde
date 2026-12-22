@@ -77,7 +77,7 @@ export function PurchaseReceiptPanel({ compra, onGoToTickets }: PurchaseReceiptP
 
   return (
     <Surface style={styles.container}>
-      <Text style={styles.eyebrow}>{compra.pagoSimulado ? 'COMPRA SIMULADA HISTÓRICA' : 'COMPRA CONFIRMADA'}</Text>
+      <Text style={styles.eyebrow}>{compra.pagoSimulado ? 'COMPRA SIMULADA' : 'COMPRA CONFIRMADA'}</Text>
       <Text style={styles.eventName}>{compra.eventoNombre}</Text>
 
       <View style={styles.metaRow}>

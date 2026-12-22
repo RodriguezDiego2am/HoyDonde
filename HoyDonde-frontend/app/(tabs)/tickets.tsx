@@ -167,7 +167,7 @@ export default function MisEntradasScreen() {
         </View>
 
         <Text style={styles.ticketType}>{item.ticketTypeNombre}</Text>
-            {item.pagoSimulado ? <Text style={styles.legacyLabel}>COMPRA SIMULADA HISTÓRICA</Text> : null}
+            {item.pagoSimulado ? <Text style={styles.legacyLabel}>COMPRA SIMULADA</Text> : null}
 
         <View style={styles.metaRow}>
           <MaterialIcons name="event" size={14} color={colors.inkSoft} />

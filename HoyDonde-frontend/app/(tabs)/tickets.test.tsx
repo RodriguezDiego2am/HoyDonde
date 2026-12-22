@@ -116,7 +116,7 @@ describe('MisEntradasScreen', () => {
 
     const { findByText } = render(<MisEntradasScreen />);
 
-    expect(await findByText('COMPRA SIMULADA HISTÓRICA')).toBeTruthy();
+    expect(await findByText('COMPRA SIMULADA')).toBeTruthy();
   });
 
   it('no etiqueta como simulada una entrada sin CompraId cuando no hay semántica histórica explícita', async () => {
@@ -126,7 +126,7 @@ describe('MisEntradasScreen', () => {
     const { findByText, queryByText } = render(<MisEntradasScreen />);
 
     expect(await findByText('Festival de Verano')).toBeTruthy();
-    expect(queryByText('COMPRA SIMULADA HISTÓRICA')).toBeNull();
+    expect(queryByText('COMPRA SIMULADA')).toBeNull();
   });
 
   it('un ticket legacy sin CompraId (previo a esta etapa) se sigue mostrando normalmente', async () => {
