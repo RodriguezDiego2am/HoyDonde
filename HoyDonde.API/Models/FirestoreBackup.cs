@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Google.Cloud.Firestore;
 
 namespace HoyDonde.API.Models
@@ -44,6 +45,30 @@ namespace HoyDonde.API.Models
         // safety export has completed successfully.
         [FirestoreProperty]
         public string? ContinueRestoreId { get; set; }
+
+        // Solo en una restauración: inicio de la copia elegida. Lo creado desde ese momento es lo
+        // único que puede sobrar. Null en restauraciones anteriores a este campo: no se borra nada.
+        [FirestoreProperty]
+        public DateTime? SourceCreatedAt { get; set; }
+
+        // Solo en una restauración: cómo estaba el historial terminado al pedirla. Cada copia
+        // contiene firestore_backups, así que importarla devuelve esos registros a un estado viejo
+        // (p. ej. una restauración ya hecha vuelve a "Pending"); con esto se los reconoce y repara.
+        [FirestoreProperty]
+        public List<EstadoTerminal> HistorialPrevio { get; set; } = new();
+
+        [FirestoreData]
+        public class EstadoTerminal
+        {
+            [FirestoreProperty]
+            public string Id { get; set; } = string.Empty;
+
+            [FirestoreProperty]
+            public BackupState State { get; set; }
+
+            [FirestoreProperty]
+            public DateTime? CompletedAt { get; set; }
+        }
 
         [FirestoreProperty]
         public string RequestedByUsuarioId { get; set; } = string.Empty;

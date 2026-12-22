@@ -45,6 +45,15 @@ namespace HoyDonde.API.Repositories
                     }
                 }
 
+                // Restaurar una copia también devuelve la guarda a un valor viejo, así que sola no
+                // alcanza: se busca además cualquier otra restauración sin terminar.
+                var restores = await transaction.GetSnapshotAsync(_firestore.Collection(CollectionName)
+                    .WhereEqualTo(nameof(FirestoreBackup.Operation), FirestoreBackup.BackupOperation.Import));
+                if (restores.Documents.Any(d => d.ConvertTo<FirestoreBackup>().State is FirestoreBackup.BackupState.Pending or FirestoreBackup.BackupState.Running))
+                {
+                    return false;
+                }
+
                 transaction.Set(lockReference, new Dictionary<string, object>
                 {
                     [ActiveRestoreIdField] = restore.Id,

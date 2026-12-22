@@ -92,7 +92,7 @@ describe('AdminBackupsScreen', () => {
 
     await findByText('Copia manual de Firestore');
     fireEvent.press(getByText('Restaurar'));
-    expect(getByText('Antes de importar se creará una copia automática del estado actual. La importación sobrescribe los documentos incluidos en la copia elegida, pero no elimina documentos creados después.')).toBeTruthy();
+    expect(getByText('Antes de importar se creará una copia automática del estado actual. Después, los eventos, compras, entradas y asignaciones de Control quedan como en la copia elegida: lo que se haya creado o vendido después se pierde. Las cuentas y la auditoría se conservan. Para deshacerlo, restaurá la copia automática previa.')).toBeTruthy();
     fireEvent.press(getByText('Crear copia y restaurar'));
 
     await waitFor(() => expect(mockRestore).toHaveBeenCalledWith('backup-1'));

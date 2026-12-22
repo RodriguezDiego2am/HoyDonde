@@ -190,6 +190,7 @@ namespace HoyDonde.API.Tests
                 // apagado para que ningún test dispare un ciclo del programador.
                 foreach (var descriptor in services.Where(d =>
                     d.ServiceType == typeof(IFirestoreBackupScheduleRepository) ||
+                    d.ServiceType == typeof(IRestoreReconciler) ||
                     d.ServiceType == typeof(IFirestoreBackupScheduleService) ||
                     d.ImplementationType == typeof(FirestoreBackupSchedulerWorker)).ToList())
                 {
@@ -249,6 +250,7 @@ namespace HoyDonde.API.Tests
                 services.AddSingleton(Mock.Of<IIdentidadHuerfanaRepository>());
                 services.AddSingleton(Mock.Of<IControlAsignacionRepository>());
                 services.AddSingleton(Mock.Of<IFirestoreBackupRepository>());
+                services.AddSingleton(Mock.Of<IRestoreReconciler>());
                 services.AddSingleton(Mock.Of<IFirestoreBackupService>());
                 services.AddSingleton(Mock.Of<IFirestoreBackupScheduleRepository>());
                 services.AddSingleton(Mock.Of<IFirestoreBackupScheduleService>());

@@ -28,6 +28,7 @@ namespace HoyDonde.API.Services
         private readonly IManagedFirestoreBackupClient _managedClient;
         private readonly IUsuarioRepository _usuarioRepository;
         private readonly ISecurityAuditRepository _securityAuditRepository;
+        private readonly IRestoreReconciler _reconciler;
         private readonly ILogger<FirestoreBackupService> _logger;
         private readonly string _bucketName;
 
@@ -36,6 +37,7 @@ namespace HoyDonde.API.Services
             IManagedFirestoreBackupClient managedClient,
             IUsuarioRepository usuarioRepository,
             ISecurityAuditRepository securityAuditRepository,
+            IRestoreReconciler reconciler,
             ILogger<FirestoreBackupService> logger,
             IConfiguration configuration)
         {
@@ -43,6 +45,7 @@ namespace HoyDonde.API.Services
             _managedClient = managedClient;
             _usuarioRepository = usuarioRepository;
             _securityAuditRepository = securityAuditRepository;
+            _reconciler = reconciler;
             _logger = logger;
             var projectId = configuration["Firebase:ProjectId"]
                 ?? throw new InvalidOperationException("Firebase:ProjectId es obligatorio para las copias de Firestore.");
@@ -87,7 +90,7 @@ namespace HoyDonde.API.Services
 
         public async Task ProcessPendingOperationsAsync()
         {
-            var backups = await _backupRepository.GetAllAsync();
+            var backups = await RepairRolledBackHistoryAsync(await _backupRepository.GetAllAsync());
             foreach (var backup in backups.Where(b => b.State == FirestoreBackup.BackupState.Running && !string.IsNullOrWhiteSpace(b.ManagedOperationName)))
             {
                 await RefreshAsync(backup);
@@ -110,6 +113,36 @@ namespace HoyDonde.API.Services
             }
         }
 
+        /// <summary>
+        /// Importar una copia devuelve al pasado los registros del historial que esa copia contenía.
+        /// Sin esto, volver a la copia de resguardo dejaría "Pending" la restauración que la originó
+        /// y el historial la retomaría sola, deshaciendo lo que el Administrador acaba de pedir.
+        /// Devuelve solo los registros que se pueden procesar con normalidad.
+        /// </summary>
+        private async Task<List<FirestoreBackup>> RepairRolledBackHistoryAsync(IReadOnlyList<FirestoreBackup> backups)
+        {
+            var ultima = backups
+                .Where(b => b.Operation == FirestoreBackup.BackupOperation.Import)
+                .OrderByDescending(b => b.CreatedAt)
+                .FirstOrDefault();
+            if (ultima == null) return backups.ToList();
+
+            var previos = ultima.HistorialPrevio.ToDictionary(p => p.Id);
+            foreach (var backup in backups.Where(b => !IsTerminal(b)))
+            {
+                if (!previos.TryGetValue(backup.Id, out var previo)) continue;
+                await _backupRepository.TryTransitionAsync(backup.Id, backup.State, record =>
+                {
+                    record.State = previo.State;
+                    record.CompletedAt = previo.CompletedAt;
+                });
+            }
+            return backups.Where(b => !previos.ContainsKey(b.Id)).ToList();
+        }
+
+        private static bool IsTerminal(FirestoreBackup backup) =>
+            backup.State is FirestoreBackup.BackupState.Succeeded or FirestoreBackup.BackupState.Failed;
+
         public async Task<FirestoreBackupResponseDto> RestoreAsync(string actorExternalSubjectId, string backupId)
         {
             if (string.IsNullOrWhiteSpace(backupId)) throw new BackupNoEncontradoException();
@@ -128,6 +161,11 @@ namespace HoyDonde.API.Services
                 State = FirestoreBackup.BackupState.Pending,
                 StorageUri = source.StorageUri,
                 SourceBackupId = source.Id,
+                SourceCreatedAt = source.CreatedAt,
+                HistorialPrevio = (await _backupRepository.GetAllAsync())
+                    .Where(IsTerminal)
+                    .Select(b => new FirestoreBackup.EstadoTerminal { Id = b.Id, State = b.State, CompletedAt = b.CompletedAt })
+                    .ToList(),
                 RequestedByUsuarioId = actor.UsuarioId,
                 RequestedByPersonaId = actor.PersonaId,
             };
@@ -279,6 +317,29 @@ namespace HoyDonde.API.Services
             }
             if (!operation.IsCompleted) return;
 
+            // Antes de darla por terminada: si el borrado falla, queda Running y el próximo refresco
+            // lo reintenta (es idempotente), en vez de figurar completada con datos de más.
+            if (backup.Operation == FirestoreBackup.BackupOperation.Import)
+            {
+                try
+                {
+                    if (operation.IsFailed)
+                    {
+                        await _reconciler.UnmarkAsync(backup.Id);
+                    }
+                    else
+                    {
+                        var borrados = await _reconciler.DeleteMarkedAsync(backup.Id);
+                        _logger.LogInformation("Restauración {BackupId}: se borraron {Cantidad} documentos que no estaban en la copia.", backup.Id, borrados);
+                    }
+                }
+                catch (Exception exception)
+                {
+                    _logger.LogError(exception, "No se pudo completar la restauración {BackupId} después de importar; se reintenta en el próximo refresco.", backup.Id);
+                    return;
+                }
+            }
+
             // Two administrators refreshing the history at the same instant both observe the same
             // completed operation. Only the caller that wins this transition writes the outcome and
             // its audit row, so the completion is never recorded twice.
@@ -326,14 +387,12 @@ namespace HoyDonde.API.Services
 
             try
             {
+                if (restore.SourceCreatedAt is DateTime desde) await _reconciler.MarkAsync(restore.Id, desde);
                 var operation = await _managedClient.StartImportAsync(restore.StorageUri);
+                // Siempre queda Running: RefreshAsync es el único lugar que cierra una importación,
+                // porque antes tiene que borrar lo que no estaba en la copia.
                 restore.ManagedOperationName = operation.Name;
-                restore.State = operation.IsCompleted
-                    ? (operation.IsFailed ? FirestoreBackup.BackupState.Failed : FirestoreBackup.BackupState.Succeeded)
-                    : FirestoreBackup.BackupState.Running;
-                if (operation.IsCompleted) restore.CompletedAt = DateTime.UtcNow;
                 await _backupRepository.UpdateAsync(restore);
-                if (operation.IsCompleted) await AuditOutcomeAsync(restore, operation.IsFailed);
             }
             catch (Exception exception)
             {
@@ -341,6 +400,15 @@ namespace HoyDonde.API.Services
                 restore.State = FirestoreBackup.BackupState.Failed;
                 restore.CompletedAt = DateTime.UtcNow;
                 restore.InternalError = "managed-import-start-failed";
+                try
+                {
+                    await _reconciler.UnmarkAsync(restore.Id);
+                }
+                catch (Exception unmarkException)
+                {
+                    // La marca que quede es inofensiva: solo la usa el borrado de esta misma restauración.
+                    _logger.LogWarning(unmarkException, "No se pudieron quitar las marcas de la restauración {BackupId}.", restore.Id);
+                }
                 await _backupRepository.UpdateAsync(restore);
                 await AuditOutcomeAsync(restore, failed: true);
             }

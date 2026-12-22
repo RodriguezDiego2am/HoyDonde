@@ -34,7 +34,7 @@ namespace HoyDonde.API.Tests
         // The two transactional operations are the invariant this module leans on, so the fake
         // store honours them for real: TryTransitionAsync only applies when the record is still in
         // the expected state, exactly like the Firestore transaction it stands in for.
-        private static (FirestoreBackupService Service, Mock<IFirestoreBackupRepository> Repository, Mock<IManagedFirestoreBackupClient> Managed, Mock<ISecurityAuditRepository> Audits, List<FirestoreBackup> Records) CreateSut()
+        private static (FirestoreBackupService Service, Mock<IFirestoreBackupRepository> Repository, Mock<IManagedFirestoreBackupClient> Managed, Mock<ISecurityAuditRepository> Audits, List<FirestoreBackup> Records) CreateSut(IRestoreReconciler? reconciler = null)
         {
             var repository = new Mock<IFirestoreBackupRepository>();
             var records = new List<FirestoreBackup>();
@@ -75,7 +75,7 @@ namespace HoyDonde.API.Tests
             repository.Setup(r => r.UpdateAsync(It.IsAny<FirestoreBackup>())).Returns(Task.CompletedTask);
             repository.Setup(r => r.DeleteAsync(It.IsAny<string>())).Returns(Task.CompletedTask);
             managed.Setup(c => c.DeleteExportObjectsAsync(It.IsAny<string>())).Returns(Task.CompletedTask);
-            return (new FirestoreBackupService(repository.Object, managed.Object, usuarios.Object, audits.Object, NullLogger<FirestoreBackupService>.Instance, Configuration()), repository, managed, audits, records);
+            return (new FirestoreBackupService(repository.Object, managed.Object, usuarios.Object, audits.Object, reconciler ?? Mock.Of<IRestoreReconciler>(), NullLogger<FirestoreBackupService>.Instance, Configuration()), repository, managed, audits, records);
         }
 
         [Fact]
@@ -317,6 +317,123 @@ namespace HoyDonde.API.Tests
             audits.Verify(r => r.RegistrarAsync(It.Is<SecurityAudit>(a => a.Operacion == "BACKUP_DELETE_FAILED")), Times.Once);
         }
     
+        private static FirestoreBackup Copia(string id, int hora) => new()
+        {
+            Id = id,
+            Operation = FirestoreBackup.BackupOperation.Export,
+            State = FirestoreBackup.BackupState.Succeeded,
+            StorageUri = "gs://test-project.appspot.com/firestore-backups/" + id,
+            CreatedAt = new DateTime(2026, 12, 22, hora, 0, 0, DateTimeKind.Utc),
+        };
+
+        private static void ExportacionesInmediatas(Mock<IManagedFirestoreBackupClient> managed) =>
+            managed.Setup(c => c.StartExportAsync(It.IsAny<string>()))
+                .ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/export", IsCompleted = true });
+
+        [Fact]
+        public async Task Restore_MarksBeforeImporting_AndDeletesOnlyAfterTheImportSucceeds()
+        {
+            var pasos = new List<string>();
+            var reconciler = new Mock<IRestoreReconciler>();
+            var (service, _, managed, _, records) = CreateSut(reconciler.Object);
+            var source = Copia("copia", 5);
+            records.Add(source);
+            ExportacionesInmediatas(managed);
+            reconciler.Setup(r => r.MarkAsync(It.IsAny<string>(), source.CreatedAt)).Callback(() => pasos.Add("marcar")).Returns(Task.CompletedTask);
+            managed.Setup(c => c.StartImportAsync(source.StorageUri)).Callback(() => pasos.Add("importar"))
+                .ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/import" });
+            reconciler.Setup(r => r.DeleteMarkedAsync(It.IsAny<string>())).Callback(() => pasos.Add("borrar")).ReturnsAsync(3);
+            managed.Setup(c => c.GetOperationAsync("operations/import", FirestoreBackup.BackupOperation.Import))
+                .ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/import" });
+
+            var restore = await service.RestoreAsync(ActorUid, source.Id);
+            await service.ListAsync();
+            Assert.Equal(new[] { "marcar", "importar" }, pasos);
+
+            managed.Setup(c => c.GetOperationAsync("operations/import", FirestoreBackup.BackupOperation.Import))
+                .ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/import", IsCompleted = true });
+            await service.ListAsync();
+
+            Assert.Equal(new[] { "marcar", "importar", "borrar" }, pasos);
+            Assert.Equal(FirestoreBackup.BackupState.Succeeded, records.Single(b => b.Id == restore.Id).State);
+        }
+
+        [Fact]
+        public async Task Restore_ImportFails_NeverDeletes_AndRemovesTheMarks()
+        {
+            var reconciler = new Mock<IRestoreReconciler>();
+            var (service, _, managed, _, records) = CreateSut(reconciler.Object);
+            var source = Copia("copia", 5);
+            records.Add(source);
+            ExportacionesInmediatas(managed);
+            managed.Setup(c => c.StartImportAsync(source.StorageUri)).ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/import" });
+            managed.Setup(c => c.GetOperationAsync("operations/import", FirestoreBackup.BackupOperation.Import))
+                .ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/import", IsCompleted = true, IsFailed = true });
+
+            var restore = await service.RestoreAsync(ActorUid, source.Id);
+            await service.ListAsync();
+
+            Assert.Equal(FirestoreBackup.BackupState.Failed, records.Single(b => b.Id == restore.Id).State);
+            reconciler.Verify(r => r.UnmarkAsync(restore.Id), Times.Once);
+            reconciler.Verify(r => r.DeleteMarkedAsync(It.IsAny<string>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task Restore_DeletionFails_StaysRunning_AndIsRetried()
+        {
+            var reconciler = new Mock<IRestoreReconciler>();
+            var (service, _, managed, audits, records) = CreateSut(reconciler.Object);
+            var source = Copia("copia", 5);
+            records.Add(source);
+            ExportacionesInmediatas(managed);
+            managed.Setup(c => c.StartImportAsync(source.StorageUri)).ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/import" });
+            managed.Setup(c => c.GetOperationAsync("operations/import", FirestoreBackup.BackupOperation.Import))
+                .ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/import", IsCompleted = true });
+            reconciler.SetupSequence(r => r.DeleteMarkedAsync(It.IsAny<string>())).ThrowsAsync(new InvalidOperationException("corte")).ReturnsAsync(3);
+
+            var restore = await service.RestoreAsync(ActorUid, source.Id);
+            await service.ListAsync();
+            Assert.Equal(FirestoreBackup.BackupState.Running, records.Single(b => b.Id == restore.Id).State);
+
+            await service.ListAsync();
+            Assert.Equal(FirestoreBackup.BackupState.Succeeded, records.Single(b => b.Id == restore.Id).State);
+            audits.Verify(r => r.RegistrarAsync(It.Is<SecurityAudit>(a => a.Operacion == "BACKUP_IMPORT_SUCCEEDED")), Times.Once);
+        }
+
+        // Volver atrás y después adelante: la copia de resguardo se exportó con la primera
+        // restauración todavía Pending y con ella misma Running, y al importarla vuelven así.
+        [Fact]
+        public async Task RestoringTheSafetyCopy_DoesNotResumeTheRestoreThatCreatedIt()
+        {
+            var (service, _, managed, _, records) = CreateSut();
+            var source = Copia("copia", 5);
+            records.Add(source);
+            ExportacionesInmediatas(managed);
+            managed.Setup(c => c.StartImportAsync(It.IsAny<string>())).ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/import" });
+            managed.Setup(c => c.GetOperationAsync(It.IsAny<string>(), It.IsAny<FirestoreBackup.BackupOperation>()))
+                .ReturnsAsync(new ManagedFirestoreOperation { Name = "operations/x", IsCompleted = true });
+
+            var atras = await service.RestoreAsync(ActorUid, source.Id);
+            await service.ListAsync();
+            var resguardo = records.Single(b => b.ContinueRestoreId == atras.Id);
+
+            var adelante = await service.RestoreAsync(ActorUid, resguardo.Id);
+            var registroAtras = records.Single(b => b.Id == atras.Id);
+            registroAtras.State = FirestoreBackup.BackupState.Pending;
+            registroAtras.ManagedOperationName = null;
+            resguardo.State = FirestoreBackup.BackupState.Running;
+            resguardo.ManagedOperationName = "operations/export";
+
+            await service.ListAsync();
+            await service.ListAsync();
+
+            managed.Verify(c => c.StartImportAsync(source.StorageUri), Times.Once);
+            managed.Verify(c => c.StartImportAsync(resguardo.StorageUri), Times.Once);
+            Assert.Equal(FirestoreBackup.BackupState.Succeeded, registroAtras.State);
+            Assert.Equal(FirestoreBackup.BackupState.Succeeded, resguardo.State);
+            Assert.Equal(FirestoreBackup.BackupState.Succeeded, records.Single(b => b.Id == adelante.Id).State);
+        }
+
         [Fact]
         public async Task CreateScheduledAsync_RecordsSystemActor_AndScheduledKind()
         {

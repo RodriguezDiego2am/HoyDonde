@@ -266,6 +266,7 @@ builder.Services.AddScoped<ISecurityAuditReportService, SecurityAuditReportServi
 // Copias manuales de Firestore: el cliente llama a la API administrada de Google (export/import
 // nativos), separado detrás de una interfaz para no depender del emulador en pruebas de servicio.
 builder.Services.AddScoped<IFirestoreBackupRepository, FirestoreBackupRepository>();
+builder.Services.AddScoped<IRestoreReconciler, FirestoreRestoreReconciler>();
 builder.Services.AddScoped<IFirestoreBackupService, FirestoreBackupService>();
 // Copias automáticas: la programación vive en Firestore y la administra el Administrador desde la
 // app; el worker solo revisa cada pocos minutos si alguna está vencida.

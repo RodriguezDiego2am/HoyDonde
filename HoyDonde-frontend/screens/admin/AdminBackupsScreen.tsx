@@ -239,7 +239,7 @@ export default function AdminBackupsScreen() {
       <ConfirmDialog
         visible={restoreTarget !== null}
         title="Restaurar esta copia"
-        message="Antes de importar se creará una copia automática del estado actual. La importación sobrescribe los documentos incluidos en la copia elegida, pero no elimina documentos creados después."
+        message="Antes de importar se creará una copia automática del estado actual. Después, los eventos, compras, entradas y asignaciones de Control quedan como en la copia elegida: lo que se haya creado o vendido después se pierde. Las cuentas y la auditoría se conservan. Para deshacerlo, restaurá la copia automática previa."
         confirmLabel="Crear copia y restaurar"
         loading={mutatingId === restoreTarget?.id}
         onConfirm={restore}
