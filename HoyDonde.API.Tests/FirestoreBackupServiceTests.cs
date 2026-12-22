@@ -204,6 +204,36 @@ namespace HoyDonde.API.Tests
         }
 
         [Fact]
+        public async Task ManagedClient_DeleteExportObjectsAsync_BucketDoesNotExist_HasNothingToDelete()
+        {
+            var handler = new RecordingHttpMessageHandler("{}") { StatusCode = HttpStatusCode.NotFound };
+            var client = CreateManagedClient(handler);
+
+            await client.DeleteExportObjectsAsync("gs://no-existe.appspot.com/firestore-backups/backup-1");
+
+            Assert.StartsWith("GET ", Assert.Single(handler.Requests));
+        }
+
+        [Fact]
+        public async Task ManagedClient_DeleteExportObjectsAsync_WithoutPermission_StillFails()
+        {
+            var handler = new RecordingHttpMessageHandler("{}") { StatusCode = HttpStatusCode.Forbidden };
+            var client = CreateManagedClient(handler);
+
+            await Assert.ThrowsAsync<HttpRequestException>(
+                () => client.DeleteExportObjectsAsync("gs://test-project.appspot.com/firestore-backups/backup-1"));
+        }
+
+        private static ManagedFirestoreBackupClient CreateManagedClient(HttpMessageHandler handler)
+        {
+            var client = new ManagedFirestoreBackupClient(new HttpClient(handler), Configuration());
+            typeof(ManagedFirestoreBackupClient)
+                .GetField("_credential", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(client, GoogleCredential.FromAccessToken("test-token"));
+            return client;
+        }
+
+        [Fact]
         public async Task DeleteAsync_WithoutExplicitConfirmation_RejectsBeforeReadingOrDeleting()
         {
             var (service, repository, _, _, _) = CreateSut();
@@ -226,10 +256,12 @@ namespace HoyDonde.API.Tests
 
             public List<string> Requests { get; } = new();
 
+            public HttpStatusCode StatusCode { get; init; } = HttpStatusCode.OK;
+
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 Requests.Add($"{request.Method} {request.RequestUri!.AbsoluteUri}");
-                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                return Task.FromResult(new HttpResponseMessage(StatusCode)
                 {
                     Content = new StringContent(_responses.Dequeue()),
                 });

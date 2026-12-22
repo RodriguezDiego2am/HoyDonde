@@ -66,6 +66,9 @@ namespace HoyDonde.API.Services
                 using var listRequest = new HttpRequestMessage(HttpMethod.Get, new Uri(listUri, UriKind.Absolute));
                 await AuthorizeAsync(listRequest);
                 using var listResponse = await _httpClient.SendAsync(listRequest);
+                // 404: el bucket no existe (p. ej. la copia falló por estar mal configurado), así que
+                // no hay archivos que borrar y el registro tiene que poder eliminarse igual.
+                if (listResponse.StatusCode == System.Net.HttpStatusCode.NotFound) return;
                 listResponse.EnsureSuccessStatusCode();
                 var page = ParseObjectPage(await listResponse.Content.ReadAsStringAsync());
                 objectNames.AddRange(page.ObjectNames);
