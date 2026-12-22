@@ -24,6 +24,33 @@ export interface ReportFiltroActivo {
   value: string;
 }
 
+/**
+ * CSS de impresión compartido por los reportes y el comprobante. El margen va en @page (no como
+ * padding del body) para que se repita en todas las hojas; en iOS lo aplica PDF_PAGE_MARGINS. El
+ * encabezado de cada tabla se repite en cada hoja y ninguna fila se parte entre dos.
+ */
+export const PRINT_BASE_CSS = `
+  @page { margin: 40px 36px; }
+  * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  thead { display: table-header-group; }
+  tr { break-inside: avoid; page-break-inside: avoid; }`;
+
+/** Hoja A4 en puntos (72 por pulgada), como la espera expo-print. */
+const A4 = { corto: 595, largo: 842 };
+/** Solo iOS: Android toma los márgenes de @page. */
+const PDF_PAGE_MARGINS = { top: 30, bottom: 30, left: 27, right: 27 };
+
+export type PdfOrientacion = 'vertical' | 'horizontal';
+
+export function pdfPageOptions(orientacion: PdfOrientacion = 'vertical') {
+  const horizontal = orientacion === 'horizontal';
+  return {
+    width: horizontal ? A4.largo : A4.corto,
+    height: horizontal ? A4.corto : A4.largo,
+    margins: PDF_PAGE_MARGINS,
+  };
+}
+
 const DISCLAIMER_PAGOS_SIMULADOS =
   'El MVP no procesa pagos reales: "importe emitido" es la suma de los precios fotografiados en cada ticket al comprar, nunca una recaudación ni un cobro real.';
 
@@ -54,13 +81,12 @@ export function wrapReportDocument(opts: {
 <head>
 <meta charset="utf-8" />
 <style>
-  * { box-sizing: border-box; }
+  ${PRINT_BASE_CSS}
   body {
-    font-family: Georgia, 'Times New Roman', serif;
+    font-family: Helvetica, Arial, sans-serif;
     color: #171512;
-    background: #F3EBDD;
+    background: #FFFFFF;
     margin: 0;
-    padding: 32px;
   }
   .eyebrow {
     font-size: 11px;
@@ -99,13 +125,25 @@ export function wrapReportDocument(opts: {
   table {
     width: 100%;
     border-collapse: collapse;
-    margin-bottom: 20px;
-    font-size: 12px;
+    margin-bottom: 14px;
+    font-size: 11px;
   }
+  table.fija { table-layout: fixed; }
+  .denso { font-size: 9.5px; }
+  .denso th { font-size: 8px; letter-spacing: 0; }
+  .denso th, .denso td { padding: 4px 5px; }
+  .denso .muted { font-size: 8px; }
+  .filas tbody tr:nth-child(even) td { background: #FAF6EE; }
+  th.num, td.num { text-align: right; }
+  td.num { white-space: nowrap; }
+  .bloque { break-inside: avoid; page-break-inside: avoid; }
+  .grupo th { background: #F3EBDD; text-transform: none; font-size: 10px; letter-spacing: 0; }
   th, td {
     border: 1px solid #D8CDBB;
     padding: 6px 8px;
     text-align: left;
+    vertical-align: top;
+    overflow-wrap: anywhere;
   }
   th {
     background: #D8CDBB;
@@ -116,11 +154,15 @@ export function wrapReportDocument(opts: {
   .section-title {
     font-size: 15px;
     font-weight: bold;
-    margin: 20px 0 8px;
+    margin: 16px 0 8px;
     border-bottom: 1px solid #171512;
     padding-bottom: 4px;
+    break-after: avoid;
+    page-break-after: avoid;
   }
   .disclaimer {
+    break-inside: avoid;
+    page-break-inside: avoid;
     margin-top: 24px;
     padding: 12px;
     border: 1px dashed #6B6357;
@@ -158,8 +200,8 @@ export interface GenerateReportPdfResult {
  * devuelve shared:false con el uri del archivo ya generado en caché local -la pantalla que llama
  * decide qué mensaje mostrar, esta función nunca lanza en ese caso-.
  */
-export async function generateAndShareReportPdf(html: string, dialogTitle: string): Promise<GenerateReportPdfResult> {
-  const { uri } = await Print.printToFileAsync({ html });
+export async function generateAndShareReportPdf(html: string, dialogTitle: string, orientacion: PdfOrientacion = 'vertical'): Promise<GenerateReportPdfResult> {
+  const { uri } = await Print.printToFileAsync({ html, ...pdfPageOptions(orientacion) });
 
   const canShare = await Sharing.isAvailableAsync();
   if (!canShare) {

@@ -1,3 +1,4 @@
+import { formatImporteCompacto } from './format';
 import { buildVentasBodyHtml } from './salesReportPdfBuilder';
 import type { VentasReporteResponse } from '@/services/reportService';
 
@@ -74,7 +75,7 @@ describe('buildVentasBodyHtml', () => {
     const html = buildVentasBodyHtml(buildReport());
 
     expect(html).toContain('Por categoría');
-    expect(html).toContain('Musica');
+    expect(html).toContain('Música');
   });
 
   it('muestra categorías de estado sin sumar pendientes como importe emitido', () => {
@@ -105,5 +106,14 @@ describe('buildVentasBodyHtml', () => {
 
     expect(html).not.toContain('event-1');
     expect(html).not.toContain('clientePersonaId');
+  });
+});
+
+describe('formatImporteCompacto', () => {
+  it('abrevia miles y millones para que 31 columnas entren en la hoja', () => {
+    expect(formatImporteCompacto(900)).toBe('900');
+    expect(formatImporteCompacto(1500)).toBe('1,5k');
+    expect(formatImporteCompacto(999_999)).toBe('1M');
+    expect(formatImporteCompacto(137_500_000)).toBe('138M');
   });
 });

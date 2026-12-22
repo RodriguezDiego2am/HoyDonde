@@ -329,7 +329,7 @@ describe('generateAndSharePurchaseReceiptPdf', () => {
 
     const result = await generateAndSharePurchaseReceiptPdf('<html></html>', 'HoyDonde-Comprobante-2026-08-02.pdf');
 
-    expect(mockPrintToFileAsync).toHaveBeenCalledWith({ html: '<html></html>' });
+    expect(mockPrintToFileAsync).toHaveBeenCalledWith(expect.objectContaining({ html: '<html></html>', width: 595, height: 842 }));
     expect(mockFileCopy).toHaveBeenCalledTimes(1);
     expect(mockShareAsync).toHaveBeenCalledWith(
       expect.stringContaining('HoyDonde-Comprobante-2026-08-02.pdf'),

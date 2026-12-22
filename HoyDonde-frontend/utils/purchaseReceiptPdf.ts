@@ -2,7 +2,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { File, Paths } from 'expo-file-system';
 
-import { escapeHtml } from './reportPdf';
+import { escapeHtml, pdfPageOptions, PRINT_BASE_CSS } from './reportPdf';
 import { formatFechaHora, formatPrecio } from './format';
 import { buildTicketQrPayload } from './ticketQr';
 import { buildQrSvgMarkup } from './qrSvg';
@@ -160,13 +160,12 @@ export function buildPurchaseReceiptHtml(compra: CompraResponse): string {
 <head>
 <meta charset="utf-8" />
 <style>
-  * { box-sizing: border-box; }
+  ${PRINT_BASE_CSS}
   body {
     font-family: Georgia, 'Times New Roman', serif;
     color: #171512;
-    background: #F3EBDD;
+    background: #FFFFFF;
     margin: 0;
-    padding: 32px;
   }
   .stamp {
     display: inline-block;
@@ -371,7 +370,7 @@ export async function generateAndSharePurchaseReceiptPdf(
   html: string,
   fileName: string
 ): Promise<GeneratePurchaseReceiptPdfResult> {
-  const { uri } = await Print.printToFileAsync({ html });
+  const { uri } = await Print.printToFileAsync({ html, ...pdfPageOptions() });
   const finalUri = renameToFriendlyName(uri, fileName);
 
   const canShare = await Sharing.isAvailableAsync();

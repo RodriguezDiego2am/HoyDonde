@@ -1,6 +1,6 @@
 import { escapeHtml } from './reportPdf';
-import { formatFechaHora, formatPrecio } from './format';
-import { labelActorAuditoria, labelOperacionAuditoria, labelTargetTipoAuditoria } from '@/constants/reportFilterOptions';
+import { formatFechaHoraCorta, formatNumero, formatPrecio } from './format';
+import { labelActorAuditoria, labelOperacionAuditoria, labelTargetTipoAuditoria, REPORT_CATEGORIAS } from '@/constants/reportFilterOptions';
 import type {
   ReporteEventoDetalle,
   ReporteAdminEventoDetalle,
@@ -17,19 +17,22 @@ import type {
  */
 
 const PORC = (n: number) => `${n.toFixed(1)}%`;
+const labelCategoria = (c: string) => REPORT_CATEGORIAS.find((o) => o.value === c)?.label ?? c;
+/** Anchos fijos por columna: la tabla nunca se pasa del ancho de la hoja, el texto largo baja de renglón. */
+const colgroup = (anchos: number[]) => `<colgroup>${anchos.map((a) => `<col style="width:${a}%" />`).join('')}</colgroup>`;
 
 export function buildResumenTableHtml(resumen: ReporteResumen): string {
   return `
   <div class="section-title">Resumen</div>
   <table>
     <tbody>
-      <tr><th>Eventos</th><td>${resumen.cantidadEventos}</td><th>Capacidad inicial</th><td>${resumen.capacidadInicial}</td></tr>
-      <tr><th>Entradas emitidas</th><td>${resumen.entradasEmitidas}</td><th>Stock disponible</th><td>${resumen.stockDisponible}</td></tr>
-      <tr><th>Entradas usadas</th><td>${resumen.entradasUsadas}</td><th>Entradas pendientes</th><td>${resumen.entradasPendientes}</td></tr>
-      <tr><th>Entradas anuladas</th><td>${resumen.entradasAnuladas}</td><th>Importe emitido</th><td>${escapeHtml(formatPrecio(resumen.importeEmitido))}</td></tr>
+      <tr><th>Eventos</th><td>${formatNumero(resumen.cantidadEventos)}</td><th>Capacidad inicial</th><td>${formatNumero(resumen.capacidadInicial)}</td></tr>
+      <tr><th>Entradas emitidas</th><td>${formatNumero(resumen.entradasEmitidas)}</td><th>Stock disponible</th><td>${formatNumero(resumen.stockDisponible)}</td></tr>
+      <tr><th>Entradas usadas</th><td>${formatNumero(resumen.entradasUsadas)}</td><th>Entradas pendientes</th><td>${formatNumero(resumen.entradasPendientes)}</td></tr>
+      <tr><th>Entradas anuladas</th><td>${formatNumero(resumen.entradasAnuladas)}</td><th>Importe emitido</th><td>${escapeHtml(formatPrecio(resumen.importeEmitido))}</td></tr>
       <tr><th>% Ocupación</th><td>${PORC(resumen.porcentajeOcupacion)}</td><th>% Asistencia</th><td>${PORC(resumen.porcentajeAsistencia)}</td></tr>
       <tr><th>% Utilización</th><td>${PORC(resumen.porcentajeUtilizacion)}</td><td></td><td></td></tr>
-      <tr><th>Entradas no utilizadas (finalizados)</th><td>${resumen.entradasNoUtilizadasFinalizados}</td><th>% no utilización (finalizados)</th><td>${PORC(resumen.porcentajeNoUtilizacionFinalizados)}</td></tr>
+      <tr><th>Entradas no utilizadas (finalizados)</th><td>${formatNumero(resumen.entradasNoUtilizadasFinalizados)}</td><th>% no utilización (finalizados)</th><td>${PORC(resumen.porcentajeNoUtilizacionFinalizados)}</td></tr>
     </tbody>
   </table>`;
 }
@@ -49,7 +52,7 @@ export function buildDestacadosSectionHtml(destacados: ReporteDestacados): strin
   if (items.length === 0 && destacados.top5PorImporte.length === 0) return '';
 
   const top5Rows = destacados.top5PorImporte
-    .map((e) => `<tr><td>${escapeHtml(e.nombre)}</td><td>${escapeHtml(formatPrecio(e.importeEmitido))}</td><td>${e.entradasEmitidas}</td></tr>`)
+    .map((e) => `<tr><td>${escapeHtml(e.nombre)}</td><td class="num">${escapeHtml(formatPrecio(e.importeEmitido))}</td><td class="num">${formatNumero(e.entradasEmitidas)}</td></tr>`)
     .join('');
 
   return `
@@ -57,7 +60,7 @@ export function buildDestacadosSectionHtml(destacados: ReporteDestacados): strin
   ${items.length > 0 ? `<ul>${items.join('')}</ul>` : ''}
   ${
     destacados.top5PorImporte.length > 0
-      ? `<table><thead><tr><th>Top 5 por importe emitido</th><th>Importe emitido</th><th>Entradas</th></tr></thead><tbody>${top5Rows}</tbody></table>`
+      ? `<table><thead><tr><th>Top 5 por importe emitido</th><th class="num">Importe emitido</th><th class="num">Entradas</th></tr></thead><tbody>${top5Rows}</tbody></table>`
       : ''
   }`;
 }
@@ -83,53 +86,64 @@ export function buildEventosSectionHtml(
       return `<tr>
         <td>${escapeHtml(e.nombre)}</td>
         ${organizadorCell}
-        <td>${escapeHtml(e.categoria)}</td>
+        <td>${escapeHtml(labelCategoria(e.categoria))}</td>
         <td>${escapeHtml(e.estado)}</td>
-        <td>${escapeHtml(formatFechaHora(e.fechaInicio))}</td>
-        <td>${e.entradasEmitidas}</td>
-        <td>${e.entradasUsadas}</td>
-        <td>${e.entradasPendientes}</td>
-        <td>${PORC(e.porcentajeOcupacion)}</td>
-        <td>${PORC(e.porcentajeAsistencia)}</td>
-        <td>${escapeHtml(formatPrecio(e.importeEmitido))}</td>
-        <td>${e.entradasNoUtilizadas !== null ? `${e.entradasNoUtilizadas} (${PORC(e.porcentajeNoUtilizacion ?? 0)})` : '—'}</td>
+        <td>${escapeHtml(formatFechaHoraCorta(e.fechaInicio))}</td>
+        <td class="num">${formatNumero(e.entradasEmitidas)}</td>
+        <td class="num">${formatNumero(e.entradasUsadas)}</td>
+        <td class="num">${formatNumero(e.entradasPendientes)}</td>
+        <td class="num">${PORC(e.porcentajeOcupacion)}</td>
+        <td class="num">${PORC(e.porcentajeAsistencia)}</td>
+        <td class="num">${escapeHtml(formatPrecio(e.importeEmitido))}</td>
+        <td class="num">${e.entradasNoUtilizadas !== null ? `${formatNumero(e.entradasNoUtilizadas)}<br/><span class="muted">${PORC(e.porcentajeNoUtilizacion ?? 0)}</span>` : '—'}</td>
       </tr>`;
     })
     .join('');
 
   const organizadorHeader = showOrganizador ? '<th>Organizador</th>' : '';
 
-  const tiposDeEntradaSecciones = eventos
+  // Una sola tabla agrupada por evento (antes, una tabla por evento): con muchos eventos ocupa
+  // mucho menos y las columnas quedan alineadas entre sí.
+  const gruposTipos = eventos
     .filter((e) => e.tiposDeEntrada.length > 0)
     .map(
       (e) => `
-    <div class="section-title" style="font-size:13px;">${escapeHtml(e.nombre)} — tipos de entrada</div>
-    <table>
-      <thead>
-        <tr><th>Tipo</th><th>Capacidad</th><th>Stock</th><th>Emitidas</th><th>Usadas</th><th>Pendientes</th><th>Importe emitido</th></tr>
-      </thead>
-      <tbody>
-        ${e.tiposDeEntrada
-          .map(
-            (t) => `<tr>
-              <td>${escapeHtml(t.nombre)}</td>
-              <td>${t.capacidadInicial}</td>
-              <td>${t.stockDisponible}</td>
-              <td>${t.entradasEmitidas}</td>
-              <td>${t.entradasUsadas}</td>
-              <td>${t.entradasPendientes}</td>
-              <td>${escapeHtml(formatPrecio(t.importeEmitido))}</td>
-            </tr>`
-          )
-          .join('')}
-      </tbody>
-    </table>`
+      <tbody class="bloque"><tr class="grupo"><th colspan="7">${escapeHtml(e.nombre)}</th></tr>
+      ${e.tiposDeEntrada
+        .map(
+          (t) => `<tr>
+        <td>${escapeHtml(t.nombre)}</td>
+        <td class="num">${formatNumero(t.capacidadInicial)}</td>
+        <td class="num">${formatNumero(t.stockDisponible)}</td>
+        <td class="num">${formatNumero(t.entradasEmitidas)}</td>
+        <td class="num">${formatNumero(t.entradasUsadas)}</td>
+        <td class="num">${formatNumero(t.entradasPendientes)}</td>
+        <td class="num">${escapeHtml(formatPrecio(t.importeEmitido))}</td>
+      </tr>`
+        )
+        .join('')}</tbody>`
     )
     .join('');
+  const tiposDeEntradaSeccion = gruposTipos
+    ? `
+  <div class="section-title">Detalle por tipo de entrada</div>
+  <table class="fija denso">
+    ${colgroup([34, 11, 11, 11, 11, 11, 11])}
+    <thead>
+      <tr><th>Tipo</th><th class="num">Capacidad</th><th class="num">Stock</th><th class="num">Emitidas</th><th class="num">Usadas</th><th class="num">Pendientes</th><th class="num">Importe emitido</th></tr>
+    </thead>
+    ${gruposTipos}
+  </table>`
+    : '';
+
+  const anchos = showOrganizador
+    ? [18, 15, 7, 7, 10, 6, 6, 7, 5, 5, 8, 6]
+    : [28, 8, 8, 11, 7, 7, 7, 5, 5, 8, 6];
 
   return `
   <div class="section-title">Eventos</div>
-  <table>
+  <table class="fija denso filas">
+    ${colgroup(anchos)}
     <thead>
       <tr>
         <th>Evento</th>
@@ -137,18 +151,18 @@ export function buildEventosSectionHtml(
         <th>Categoría</th>
         <th>Estado</th>
         <th>Inicio</th>
-        <th>Emitidas</th>
-        <th>Usadas</th>
-        <th>Pendientes</th>
-        <th>% Ocup.</th>
-        <th>% Asist.</th>
-        <th>Importe emitido</th>
-        <th>No utilizadas (fin.)</th>
+        <th class="num">Emitidas</th>
+        <th class="num">Usadas</th>
+        <th class="num">Pendientes</th>
+        <th class="num">% Ocup.</th>
+        <th class="num">% Asist.</th>
+        <th class="num">Importe emitido</th>
+        <th class="num" style="white-space:normal">No utiliz. (fin.)</th>
       </tr>
     </thead>
     <tbody>${filas}</tbody>
   </table>
-  ${tiposDeEntradaSecciones}`;
+  ${tiposDeEntradaSeccion}`;
 }
 
 export function buildSecurityAuditSectionHtml(auditorias: SecurityAuditReporteItem[]): string {
@@ -159,21 +173,21 @@ export function buildSecurityAuditSectionHtml(auditorias: SecurityAuditReporteIt
   const filas = auditorias
     .map(
       (a) => `<tr>
-        <td>${escapeHtml(formatFechaHora(a.timestamp))}</td>
+        <td>${escapeHtml(formatFechaHoraCorta(a.timestamp))}</td>
         <td>${escapeHtml(labelOperacionAuditoria(a.operacion))}<br/><span class="muted">${escapeHtml(a.operacion)}</span></td>
         <td>${escapeHtml(labelActorAuditoria(a))}</td>
-        <td>${escapeHtml(labelTargetTipoAuditoria(a.targetTipo))}</td>
-        <td>${escapeHtml(a.targetId)}</td>
-        <td>${escapeHtml(a.detalle)}</td>
+        <td>${escapeHtml(labelTargetTipoAuditoria(a.targetTipo))}<br/><span class="muted">${escapeHtml(a.targetId)}</span></td>
+        <td>${escapeHtml(a.detalle.replace(/;(?=\S)/g, '; ').replace(/\|/g, ' | '))}</td>
       </tr>`
     )
     .join('');
 
   return `
   <div class="section-title">Auditorías (${auditorias.length})</div>
-  <table>
+  <table class="fija denso filas">
+    ${colgroup([10, 18, 22, 23, 27])}
     <thead>
-      <tr><th>Fecha</th><th>Operación</th><th>Actor</th><th>Objetivo</th><th>Id objetivo</th><th>Detalle</th></tr>
+      <tr><th>Fecha</th><th>Operación</th><th>Actor</th><th>Objetivo</th><th>Detalle</th></tr>
     </thead>
     <tbody>${filas}</tbody>
   </table>`;

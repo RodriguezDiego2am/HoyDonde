@@ -200,7 +200,7 @@ export default function AdminEventsReportScreen() {
         disclaimer: report.aclaracionImporte,
       });
 
-      const result = await generateAndShareReportPdf(html, 'Reporte global de eventos');
+      const result = await generateAndShareReportPdf(html, 'Reporte global de eventos', 'horizontal');
       if (!result.shared) {
         Alert.alert('PDF generado', `No se pudo abrir el selector para compartir en este dispositivo. El archivo quedó guardado en:\n${result.uri}`);
       }
